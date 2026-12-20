@@ -1,11 +1,11 @@
 import { buildApp } from './app.js';
 
 const PORT = Number(process.env.PORT) || 3001;
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST ?? '0.0.0.0';
 
 const app = buildApp();
 
-const shutdown = async (signal) => {
+const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
   app.log.info({ signal }, 'Shutting down order-service');
   try {
     await app.close();
@@ -16,8 +16,12 @@ const shutdown = async (signal) => {
   }
 };
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
 
 try {
   await app.listen({ port: PORT, host: HOST });
