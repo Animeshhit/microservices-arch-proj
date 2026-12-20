@@ -1,11 +1,11 @@
-import type { PostgresClient } from '@app/core/db';
 import {
-  BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
+  BadRequestError,
 } from '@app/core/errors';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { type JwtConfig, signAccessToken, verifyAccessToken } from './jwt.js';
 import { hashPassword, verifyPassword } from './password.js';
 import {
@@ -13,17 +13,18 @@ import {
   type AuthResult,
   type AuthTokenPayload,
   type AuthUser,
-  type AuthUserRow,
-  type ListUsersQuery,
   type ListUsersResult,
-  type LoginInput,
-  type RegisterInput,
   type ServiceHealthItem,
   type ServicesHealthResult,
-  type UpdateUserInput,
   type UsersSummary,
   sanitizeUser,
 } from './types.js';
+import type {
+  ListUsersQuery,
+  LoginInput,
+  RegisterInput,
+  UpdateUserInput,
+} from './validation.js';
 
 export interface BuiltinServiceTarget {
   name: string;
@@ -31,39 +32,21 @@ export interface BuiltinServiceTarget {
 }
 
 export interface AuthServiceOptions {
-  db: PostgresClient;
+  prisma: PrismaClient;
   jwt: JwtConfig;
   saltRounds?: number;
   adminEmail?: string;
   builtinServices?: BuiltinServiceTarget[];
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SELECT_USER_COLUMNS =
-  'id, name, email, password_hash, role, status, service_url, is_active, is_deleted, deleted_at, created_at, updated_at';
+/** Input is already validated/normalized by the zod schemas in validation.ts (routes parse first). */
+const byEmail = (email: string): Prisma.AuthUserWhereInput => ({
+  email: { equals: email, mode: 'insensitive' },
+});
 
-function normalizeEmail(raw: string): string {
-  const email = raw.trim().toLowerCase();
-  if (!EMAIL_PATTERN.test(email)) {
-    throw new BadRequestError('Please provide a valid email address');
-  }
-  return email;
-}
-
-function normalizeServiceUrl(raw: string | null | undefined): string | null {
-  if (raw === undefined || raw === null) return null;
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new BadRequestError('Service URL must start with http:// or https://');
-    }
-    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-  } catch (err) {
-    if (err instanceof BadRequestError) throw err;
-    throw new BadRequestError('Please provide a valid service URL');
-  }
+function isUniqueViolation(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return true;
+  return Boolean(err && typeof err === 'object' && 'code' in err && err.code === '23505');
 }
 
 interface HealthProbePayload {
@@ -130,14 +113,14 @@ async function probeServiceEndpoint(
 }
 
 export class AuthService {
-  private readonly db: PostgresClient;
+  private readonly prisma: PrismaClient;
   private readonly jwt: JwtConfig;
   private readonly saltRounds: number;
   private readonly adminEmail: string;
   private readonly builtinServices: BuiltinServiceTarget[];
 
   constructor(options: AuthServiceOptions) {
-    this.db = options.db;
+    this.prisma = options.prisma;
     this.jwt = options.jwt;
     this.saltRounds = options.saltRounds ?? 10;
     this.adminEmail = (options.adminEmail ?? 'admin@admin.com').trim().toLowerCase();
@@ -149,43 +132,38 @@ export class AuthService {
   }
 
   public async register(input: RegisterInput): Promise<AuthResult> {
-    const name = input.name.trim();
-    if (!name) {
-      throw new BadRequestError('Name is required');
-    }
-    const email = normalizeEmail(input.email);
-    if (!input.password || input.password.length < 6) {
-      throw new BadRequestError('Password must be at least 6 characters long');
-    }
-
     const role = input.role === 'service' ? 'service' : 'user';
-    const serviceUrl = role === 'service' ? normalizeServiceUrl(input.serviceUrl) : null;
+    const serviceUrl = role === 'service' ? (input.serviceUrl ?? null) : null;
 
-    const existing = await this.db.query<{ id: string }>(
-      'SELECT id FROM auth_users WHERE LOWER(email) = $1 LIMIT 1',
-      [email]
-    );
-    if (existing.rows.length > 0) {
+    const existing = await this.prisma.authUser.findFirst({
+      where: byEmail(input.email),
+      select: { id: true },
+    });
+    if (existing) {
       throw new ConflictError('An account with this email already exists');
     }
 
     const passwordHash = await hashPassword(input.password, this.saltRounds);
 
     try {
-      const result = await this.db.query<AuthUserRow>(
-        `INSERT INTO auth_users (name, email, password_hash, role, status, service_url, is_active, is_deleted)
-         VALUES ($1, $2, $3, $4, 'active', $5, TRUE, FALSE)
-         RETURNING ${SELECT_USER_COLUMNS}`,
-        [name, email, passwordHash, role, serviceUrl]
-      );
+      const row = await this.prisma.authUser.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          role,
+          status: 'active',
+          serviceUrl,
+          isActive: true,
+          isDeleted: false,
+        },
+      });
 
-      const user = sanitizeUser(result.rows[0]!);
+      const user = sanitizeUser(row);
       const token = signAccessToken(user, this.jwt);
       return { user, token, expiresIn: this.jwt.expiresIn };
     } catch (err) {
-      const pgCode =
-        err && typeof err === 'object' && 'code' in err ? String(err.code) : undefined;
-      if (pgCode === '23505') {
+      if (isUniqueViolation(err)) {
         throw new ConflictError('An account with this email already exists');
       }
       throw err;
@@ -193,34 +171,21 @@ export class AuthService {
   }
 
   public async login(input: LoginInput): Promise<AuthResult> {
-    const email = normalizeEmail(input.email);
-    if (!input.password) {
-      throw new BadRequestError('Password is required');
-    }
-
-    const result = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE LOWER(email) = $1
-       LIMIT 1`,
-      [email]
-    );
-
-    const row = result.rows[0];
+    const row = await this.prisma.authUser.findFirst({ where: byEmail(input.email) });
     if (!row) {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    const valid = await verifyPassword(input.password, row.password_hash);
+    const valid = await verifyPassword(input.password, row.passwordHash);
     if (!valid) {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    if (row.is_deleted) {
+    if (row.isDeleted) {
       throw new UnauthorizedError('Account has been deleted');
     }
 
-    if (!row.is_active || row.status !== 'active') {
+    if (!row.isActive || row.status !== 'active') {
       const label = row.role === 'service' ? `Service status is ${row.status}` : 'Account is disabled';
       throw new UnauthorizedError(label);
     }
@@ -235,175 +200,114 @@ export class AuthService {
   }
 
   public async getUserById(userId: string): Promise<AuthUser> {
-    const result = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE id = $1
-       LIMIT 1`,
-      [userId]
-    );
-
-    const row = result.rows[0];
+    const row = await this.prisma.authUser.findUnique({ where: { id: userId } });
     if (!row) {
       throw new NotFoundError('User not found');
     }
-
     return sanitizeUser(row);
   }
 
   public async listUsers(query: ListUsersQuery = {}): Promise<ListUsersResult> {
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (query.role) {
-      params.push(query.role);
-      conditions.push(`role = $${params.length}`);
+    const where: Prisma.AuthUserWhereInput = {};
+    if (query.role) where.role = query.role;
+    if (!query.includeDeleted) where.isDeleted = false;
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } },
+      ];
     }
 
-    if (!query.includeDeleted) {
-      conditions.push('is_deleted = FALSE');
-    }
-
-    if (query.search?.trim()) {
-      params.push(`%${query.search.trim().toLowerCase()}%`);
-      conditions.push(`(LOWER(name) LIKE $${params.length} OR LOWER(email) LIKE $${params.length})`);
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    const [itemsResult, summaryResult] = await Promise.all([
-      this.db.query<AuthUserRow>(
-        `SELECT ${SELECT_USER_COLUMNS}
-         FROM auth_users
-         ${whereClause}
-         ORDER BY
-           CASE role WHEN 'admin' THEN 0 WHEN 'service' THEN 1 ELSE 2 END,
-           created_at DESC`,
-        params
-      ),
-      this.db.query<{
-        total_users: string;
-        active_users: string;
-        deleted_users: string;
-        total_services: string;
-        active_services: string;
-        inactive_services: string;
-      }>(
-        `SELECT
-           COUNT(*) FILTER (WHERE role <> 'service')::text AS total_users,
-           COUNT(*) FILTER (WHERE role <> 'service' AND is_deleted = FALSE AND is_active = TRUE)::text AS active_users,
-           COUNT(*) FILTER (WHERE role <> 'service' AND is_deleted = TRUE)::text AS deleted_users,
-           COUNT(*) FILTER (WHERE role = 'service')::text AS total_services,
-           COUNT(*) FILTER (WHERE role = 'service' AND status = 'active' AND is_deleted = FALSE)::text AS active_services,
-           COUNT(*) FILTER (WHERE role = 'service' AND (status <> 'active' OR is_deleted = TRUE))::text AS inactive_services
-         FROM auth_users`
-      ),
+    const [rows, groups] = await Promise.all([
+      // Alphabetical role order is admin -> service -> user, which is the order the UI expects.
+      this.prisma.authUser.findMany({
+        where,
+        orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+      }),
+      this.prisma.authUser.groupBy({
+        by: ['role', 'status', 'isActive', 'isDeleted'],
+        _count: { _all: true },
+      }),
     ]);
 
-    const rawSummary = summaryResult.rows[0];
     const summary: UsersSummary = {
-      totalUsers: Number(rawSummary?.total_users ?? 0),
-      activeUsers: Number(rawSummary?.active_users ?? 0),
-      deletedUsers: Number(rawSummary?.deleted_users ?? 0),
-      totalServices: Number(rawSummary?.total_services ?? 0),
-      activeServices: Number(rawSummary?.active_services ?? 0),
-      inactiveServices: Number(rawSummary?.inactive_services ?? 0),
+      totalUsers: 0,
+      activeUsers: 0,
+      deletedUsers: 0,
+      totalServices: 0,
+      activeServices: 0,
+      inactiveServices: 0,
     };
+    for (const group of groups) {
+      const count = group._count._all;
+      if (group.role === 'service') {
+        summary.totalServices += count;
+        if (group.status === 'active' && !group.isDeleted) summary.activeServices += count;
+        else summary.inactiveServices += count;
+      } else {
+        summary.totalUsers += count;
+        if (group.isDeleted) summary.deletedUsers += count;
+        else if (group.isActive) summary.activeUsers += count;
+      }
+    }
 
-    return {
-      items: itemsResult.rows.map(sanitizeUser),
-      summary,
-    };
+    return { items: rows.map(sanitizeUser), summary };
   }
 
   public async updateUser(userId: string, input: UpdateUserInput): Promise<AuthUser> {
-    const existingResult = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE id = $1
-       LIMIT 1`,
-      [userId]
-    );
-
-    const existing = existingResult.rows[0];
+    const existing = await this.prisma.authUser.findUnique({ where: { id: userId } });
     if (!existing) {
       throw new NotFoundError('Account not found');
     }
 
-    const updates: string[] = [];
-    const params: unknown[] = [];
+    const data: Prisma.AuthUserUpdateInput = {};
 
     if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) {
-        throw new BadRequestError('Name cannot be empty');
-      }
-      params.push(name);
-      updates.push(`name = $${params.length}`);
+      data.name = input.name;
     }
 
     if (input.email !== undefined) {
-      const email = normalizeEmail(input.email);
-      if (existing.email.toLowerCase() === this.adminEmail && email !== this.adminEmail) {
+      if (existing.email.toLowerCase() === this.adminEmail && input.email !== this.adminEmail) {
         throw new ForbiddenError(`Primary admin email (${this.adminEmail}) cannot be changed`);
       }
-      const duplicate = await this.db.query<{ id: string }>(
-        'SELECT id FROM auth_users WHERE LOWER(email) = $1 AND id <> $2 LIMIT 1',
-        [email, userId]
-      );
-      if (duplicate.rows.length > 0) {
+      const duplicate = await this.prisma.authUser.findFirst({
+        where: { ...byEmail(input.email), id: { not: userId } },
+        select: { id: true },
+      });
+      if (duplicate) {
         throw new ConflictError('An account with this email already exists');
       }
-      params.push(email);
-      updates.push(`email = $${params.length}`);
+      data.email = input.email;
     }
 
-    if (input.password !== undefined && input.password !== '') {
-      if (input.password.length < 6) {
-        throw new BadRequestError('Password must be at least 6 characters long');
-      }
-      const passwordHash = await hashPassword(input.password, this.saltRounds);
-      params.push(passwordHash);
-      updates.push(`password_hash = $${params.length}`);
+    if (input.password !== undefined) {
+      data.passwordHash = await hashPassword(input.password, this.saltRounds);
     }
 
     if (input.serviceUrl !== undefined) {
       if (existing.role !== 'service') {
         throw new BadRequestError('Service URL can only be set on service accounts');
       }
-      const normalized = normalizeServiceUrl(input.serviceUrl);
-      params.push(normalized);
-      updates.push(`service_url = $${params.length}`);
+      data.serviceUrl = input.serviceUrl;
     }
 
-    if (updates.length === 0) {
+    if (Object.keys(data).length === 0) {
       return sanitizeUser(existing);
     }
 
-    updates.push('updated_at = NOW()');
-    params.push(userId);
-
-    const updated = await this.db.query<AuthUserRow>(
-      `UPDATE auth_users
-       SET ${updates.join(', ')}
-       WHERE id = $${params.length}
-       RETURNING ${SELECT_USER_COLUMNS}`,
-      params
-    );
-
-    return sanitizeUser(updated.rows[0]!);
+    try {
+      return sanitizeUser(await this.prisma.authUser.update({ where: { id: userId }, data }));
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ConflictError('An account with this email already exists');
+      }
+      throw err;
+    }
   }
 
   public async softDeleteUser(userId: string): Promise<AuthUser> {
-    const existingResult = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE id = $1
-       LIMIT 1`,
-      [userId]
-    );
-
-    const existing = existingResult.rows[0];
+    const existing = await this.prisma.authUser.findUnique({ where: { id: userId } });
     if (!existing) {
       throw new NotFoundError('User not found');
     }
@@ -413,68 +317,40 @@ export class AuthService {
     }
 
     if (existing.role === 'service') {
-      throw new BadRequestError(
-        'Service accounts use status updates instead of soft delete'
-      );
+      throw new BadRequestError('Service accounts use status updates instead of soft delete');
     }
 
-    const updated = await this.db.query<AuthUserRow>(
-      `UPDATE auth_users
-       SET is_deleted = TRUE,
-           deleted_at = NOW(),
-           is_active = FALSE,
-           status = 'disabled',
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING ${SELECT_USER_COLUMNS}`,
-      [userId]
-    );
-
-    return sanitizeUser(updated.rows[0]!);
+    const updated = await this.prisma.authUser.update({
+      where: { id: userId },
+      data: { isDeleted: true, deletedAt: new Date(), isActive: false, status: 'disabled' },
+    });
+    return sanitizeUser(updated);
   }
 
   public async restoreUser(userId: string): Promise<AuthUser> {
-    const existingResult = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE id = $1
-       LIMIT 1`,
-      [userId]
-    );
-
-    const existing = existingResult.rows[0];
+    const existing = await this.prisma.authUser.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
     if (!existing) {
       throw new NotFoundError('User not found');
     }
 
-    const updated = await this.db.query<AuthUserRow>(
-      `UPDATE auth_users
-       SET is_deleted = FALSE,
-           deleted_at = NULL,
-           is_active = TRUE,
-           status = 'active',
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING ${SELECT_USER_COLUMNS}`,
-      [userId]
-    );
-
-    return sanitizeUser(updated.rows[0]!);
+    const updated = await this.prisma.authUser.update({
+      where: { id: userId },
+      data: { isDeleted: false, deletedAt: null, isActive: true, status: 'active' },
+    });
+    return sanitizeUser(updated);
   }
 
   public async updateServiceStatus(
     serviceId: string,
     status: AccountStatus
   ): Promise<AuthUser> {
-    const existingResult = await this.db.query<AuthUserRow>(
-      `SELECT ${SELECT_USER_COLUMNS}
-       FROM auth_users
-       WHERE id = $1
-       LIMIT 1`,
-      [serviceId]
-    );
-
-    const existing = existingResult.rows[0];
+    const existing = await this.prisma.authUser.findUnique({
+      where: { id: serviceId },
+      select: { role: true },
+    });
     if (!existing) {
       throw new NotFoundError('Service account not found');
     }
@@ -483,29 +359,24 @@ export class AuthService {
       throw new BadRequestError('Status updates are only allowed for service accounts');
     }
 
-    const isActive = status === 'active';
-    const updated = await this.db.query<AuthUserRow>(
-      `UPDATE auth_users
-       SET status = $1,
-           is_active = $2,
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING ${SELECT_USER_COLUMNS}`,
-      [status, isActive, serviceId]
-    );
-
-    return sanitizeUser(updated.rows[0]!);
+    const updated = await this.prisma.authUser.update({
+      where: { id: serviceId },
+      data: { status, isActive: status === 'active' },
+    });
+    return sanitizeUser(updated);
   }
 
   public async getServicesHealth(): Promise<ServicesHealthResult> {
-    const [authDbConnected, registeredRes] = await Promise.all([
-      this.db.ping().catch(() => false),
-      this.db.query<{ name: string; service_url: string | null; status: AccountStatus }>(
-        `SELECT name, service_url, status
-         FROM auth_users
-         WHERE role = 'service' AND is_deleted = FALSE
-         ORDER BY name ASC`
+    const [authDbConnected, registered] = await Promise.all([
+      this.prisma.$queryRaw`SELECT 1`.then(
+        () => true,
+        () => false
       ),
+      this.prisma.authUser.findMany({
+        where: { role: 'service', isDeleted: false },
+        select: { name: true, serviceUrl: true },
+        orderBy: { name: 'asc' },
+      }),
     ]);
 
     const targets: Array<{ name: string; url: string; source: 'builtin' | 'registered' }> = [];
@@ -518,9 +389,9 @@ export class AuthService {
       targets.push({ name: target.name, url: normalized, source: 'builtin' });
     }
 
-    for (const row of registeredRes.rows) {
-      if (!row.service_url) continue;
-      const normalized = row.service_url.trim().replace(/\/+$/, '');
+    for (const row of registered) {
+      if (!row.serviceUrl) continue;
+      const normalized = row.serviceUrl.trim().replace(/\/+$/, '');
       if (!normalized || seenUrls.has(normalized.toLowerCase())) continue;
       seenUrls.add(normalized.toLowerCase());
       targets.push({ name: row.name, url: normalized, source: 'registered' });

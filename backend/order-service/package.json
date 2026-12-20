@@ -1,16 +1,17 @@
 {
   "name": "order-service",
   "version": "1.0.0",
-  "description": "Order microservice built with Node.js, TypeScript, and Fastify",
+  "description": "Order microservice built with Node.js, TypeScript, Fastify, Prisma, and Zod",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
-    "build": "tsc",
+    "prisma:generate": "prisma generate",
+    "dev": "prisma generate && tsx watch --env-file-if-exists=.env src/server.ts",
+    "build": "prisma generate && tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
-    "typecheck": "tsc --noEmit",
-    "dev:worker": "wrangler dev",
-    "deploy:worker": "wrangler deploy"
+    "typecheck": "prisma generate && tsc --noEmit",
+    "dev:worker": "prisma generate && wrangler dev",
+    "deploy:worker": "prisma generate && wrangler deploy"
   },
   "engines": {
     "node": ">=20"
@@ -18,12 +19,15 @@
   "dependencies": {
     "@app/core": "*",
     "@fastify/multipart": "^10.1.10",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "fastify": "^5.12.10",
     "hono": "^4.13.27",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "prisma": "^7.10.1",
     "tsx": "^4.21.0",
     "typescript": "^5.7.0"
   }

@@ -1,7 +1,13 @@
-import type { ProductDb } from './service.js';
+import type { PrismaClient } from '../../generated/node/client.js';
 
-export async function ensureProductSchema(db: ProductDb): Promise<void> {
-  await db.query(`
+/**
+ * Idempotent DDL run at startup. The Prisma `Product` model (prisma/schema.prisma) maps onto this table;
+ * the partial unique SKU index is kept here because Prisma schemas cannot express it.
+ */
+export async function ensureProductSchema(
+  prisma: Pick<PrismaClient, '$executeRawUnsafe'>
+): Promise<void> {
+  await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS products (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name VARCHAR(200) NOT NULL,
@@ -22,13 +28,13 @@ export async function ensureProductSchema(db: ProductDb): Promise<void> {
   `);
 
   // SKU must be unique among live (non-deleted) products only, so a soft-deleted SKU can be reused.
-  await db.query(`
+  await prisma.$executeRawUnsafe(`
     CREATE UNIQUE INDEX IF NOT EXISTS uniq_products_sku_live
       ON products (LOWER(sku))
       WHERE is_deleted = FALSE AND sku IS NOT NULL;
   `);
 
-  await db.query(`
+  await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS idx_products_live_created
       ON products (created_at DESC)
       WHERE is_deleted = FALSE;

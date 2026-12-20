@@ -1,0 +1,44 @@
+// Models map onto the tables created by ensureProductSchema() (src/modules/products/schema.ts).
+// The partial unique index on LOWER(sku) cannot be expressed here, so it lives in that DDL.
+
+// Node (Fastify) runtime.
+generator node {
+  provider            = "prisma-client"
+  output              = "../src/generated/node"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+// Cloudflare Workers runtime (wasm query compiler bundled by wrangler).
+generator worker {
+  provider            = "prisma-client"
+  output              = "../src/generated/worker"
+  runtime             = "workerd"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Product {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @db.VarChar(200)
+  sku         String?   @db.VarChar(100)
+  description String?
+  price       Decimal   @default(0) @db.Decimal(12, 2)
+  currency    String    @default("INR") @db.Char(3)
+  stock       Int       @default(0)
+  status      String    @default("active") @db.VarChar(16)
+  attributes  Json      @default("{}")
+  images      Json      @default("[]")
+  createdBy   String?   @map("created_by") @db.Uuid
+  isDeleted   Boolean   @default(false) @map("is_deleted")
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("products")
+}

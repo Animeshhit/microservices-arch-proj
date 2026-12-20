@@ -1,4 +1,4 @@
-import type { PostgresClient } from '@app/core/db';
+import type { PrismaClient } from '../../generated/prisma/client.js';
 import { hashPassword } from './password.js';
 
 export interface SeedAdminOptions {
@@ -8,8 +8,12 @@ export interface SeedAdminOptions {
   saltRounds?: number;
 }
 
-export async function ensureAuthSchema(db: PostgresClient): Promise<void> {
-  await db.query(`
+/**
+ * Idempotent DDL run at startup. Prisma models (prisma/schema.prisma) map onto these tables; the
+ * LOWER(email) unique index is kept here because Prisma schemas cannot express expression indexes.
+ */
+export async function ensureAuthSchema(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS auth_users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name VARCHAR(120) NOT NULL,
@@ -27,7 +31,7 @@ export async function ensureAuthSchema(db: PostgresClient): Promise<void> {
   `);
 
   // Safe idempotent migrations for existing databases
-  await db.query(`
+  await prisma.$executeRawUnsafe(`
     ALTER TABLE auth_users
       ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active',
       ADD COLUMN IF NOT EXISTS service_url TEXT NULL,
@@ -35,14 +39,14 @@ export async function ensureAuthSchema(db: PostgresClient): Promise<void> {
       ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
   `);
 
-  await db.query(`
+  await prisma.$executeRawUnsafe(`
     CREATE UNIQUE INDEX IF NOT EXISTS uniq_auth_users_email_lower
       ON auth_users (LOWER(email));
   `);
 }
 
 export async function seedAdminUser(
-  db: PostgresClient,
+  prisma: PrismaClient,
   options: SeedAdminOptions = {}
 ): Promise<{ seeded: boolean; email: string }> {
   const name = (options.name ?? 'Admin').trim();
@@ -50,24 +54,21 @@ export async function seedAdminUser(
   const password = options.password ?? 'admin';
   const saltRounds = options.saltRounds ?? 10;
 
-  const existing = await db.query<{ id: string }>(
-    'SELECT id FROM auth_users WHERE LOWER(email) = $1 LIMIT 1',
-    [email]
-  );
-
-  if (existing.rows.length > 0) {
+  const existing = await prisma.authUser.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  if (existing) {
     return { seeded: false, email };
   }
 
   const passwordHash = await hashPassword(password, saltRounds);
 
-  const inserted = await db.query<{ id: string }>(
-    `INSERT INTO auth_users (name, email, password_hash, role, is_active)
-     VALUES ($1, $2, $3, 'admin', TRUE)
-     ON CONFLICT ((LOWER(email))) DO NOTHING
-     RETURNING id`,
-    [name, email, passwordHash]
-  );
+  // ON CONFLICT DO NOTHING keeps concurrent boots (several instances) from racing on the unique index.
+  const inserted = await prisma.$executeRaw`
+    INSERT INTO auth_users (name, email, password_hash, role, is_active)
+    VALUES (${name}, ${email}, ${passwordHash}, 'admin', TRUE)
+    ON CONFLICT ((LOWER(email))) DO NOTHING`;
 
-  return { seeded: inserted.rows.length > 0, email };
+  return { seeded: inserted > 0, email };
 }

@@ -20,7 +20,7 @@ export interface PostgresClient {
   close(): Promise<void>;
 }
 
-function isLocalConnection(connectionString: string): boolean {
+export function isLocalConnection(connectionString: string): boolean {
   try {
     const parsed = new URL(connectionString);
     const hostname = parsed.hostname.toLowerCase();

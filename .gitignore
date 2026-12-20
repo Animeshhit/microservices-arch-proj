@@ -10,3 +10,6 @@ uploads/
 .neon
 .dev.vars
 .wrangler/
+
+# Prisma generated clients (run `prisma generate`)
+src/generated/

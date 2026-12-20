@@ -1,14 +1,17 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import { ForbiddenError, UnauthorizedError } from '@app/core/errors';
 import { createAuthMiddleware } from '@app/core/middleware';
+import { parseWith } from '@app/core/validation';
 import type { AuthService } from './service.js';
-import type {
-  ListUsersQuery,
-  LoginInput,
-  RegisterInput,
-  UpdateServiceStatusInput,
-  UpdateUserInput,
-} from './types.js';
+import {
+  listUsersQuerySchema,
+  loginSchema,
+  registerSchema,
+  serviceIdParamsSchema,
+  updateServiceStatusSchema,
+  updateUserSchema,
+  userIdParamsSchema,
+} from './validation.js';
 
 export function registerAuthRoutes(app: FastifyInstance, authService: AuthService): void {
   const auth = createAuthMiddleware({
@@ -30,26 +33,10 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
 
   // ---------------- Public Route ----------------
 
-  app.post<{ Body: LoginInput }>(
-    '/v1/auth/login',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['email', 'password'],
-          additionalProperties: false,
-          properties: {
-            email: { type: 'string', minLength: 3, maxLength: 255 },
-            password: { type: 'string', minLength: 1, maxLength: 255 },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const result = await authService.login(request.body);
-      return { success: true, data: result };
-    }
-  );
+  app.post('/v1/auth/login', async (request) => {
+    const result = await authService.login(parseWith(loginSchema, request.body));
+    return { success: true, data: result };
+  });
 
   // ---------------- Authenticated JWT Routes (any valid user/service) ----------------
 
@@ -70,169 +57,48 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
 
   // ---------------- Admin-Only Routes (admin@admin.com token required) ----------------
 
-  app.post<{ Body: RegisterInput }>(
-    '/v1/auth/register',
-    {
-      preHandler: adminGuard,
-      schema: {
-        body: {
-          type: 'object',
-          required: ['name', 'email', 'password'],
-          additionalProperties: false,
-          properties: {
-            name: { type: 'string', minLength: 1, maxLength: 120 },
-            email: { type: 'string', minLength: 3, maxLength: 255 },
-            password: { type: 'string', minLength: 6, maxLength: 255 },
-            role: { type: 'string', enum: ['user', 'service'] },
-            serviceUrl: { type: ['string', 'null'], maxLength: 500 },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const result = await authService.register(request.body);
-      return reply.status(201).send({ success: true, data: result });
-    }
-  );
+  app.post('/v1/auth/register', { preHandler: adminGuard }, async (request, reply) => {
+    const result = await authService.register(parseWith(registerSchema, request.body));
+    return reply.status(201).send({ success: true, data: result });
+  });
 
-  app.get<{ Querystring: ListUsersQuery }>(
-    '/v1/auth/users',
-    {
-      preHandler: adminGuard,
-      schema: {
-        querystring: {
-          type: 'object',
-          properties: {
-            role: { type: 'string', enum: ['admin', 'user', 'service'] },
-            includeDeleted: { type: 'boolean' },
-            search: { type: 'string' },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const result = await authService.listUsers(request.query);
-      return { success: true, data: result };
-    }
-  );
+  app.get('/v1/auth/users', { preHandler: adminGuard }, async (request) => {
+    const result = await authService.listUsers(parseWith(listUsersQuerySchema, request.query));
+    return { success: true, data: result };
+  });
 
-  app.get<{ Params: { userId: string } }>(
-    '/v1/auth/users/:userId',
-    {
-      preHandler: adminGuard,
-      schema: {
-        params: {
-          type: 'object',
-          required: ['userId'],
-          properties: {
-            userId: { type: 'string', format: 'uuid' },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const user = await authService.getUserById(request.params.userId);
-      return { success: true, data: user };
-    }
-  );
+  app.get('/v1/auth/users/:userId', { preHandler: adminGuard }, async (request) => {
+    const { userId } = parseWith(userIdParamsSchema, request.params);
+    const user = await authService.getUserById(userId);
+    return { success: true, data: user };
+  });
 
-  app.patch<{ Params: { userId: string }; Body: UpdateUserInput }>(
-    '/v1/auth/users/:userId',
-    {
-      preHandler: adminGuard,
-      schema: {
-        params: {
-          type: 'object',
-          required: ['userId'],
-          properties: {
-            userId: { type: 'string', format: 'uuid' },
-          },
-        },
-        body: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            name: { type: 'string', minLength: 1, maxLength: 120 },
-            email: { type: 'string', minLength: 3, maxLength: 255 },
-            password: { type: 'string', minLength: 6, maxLength: 255 },
-            serviceUrl: { type: ['string', 'null'], maxLength: 500 },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const user = await authService.updateUser(request.params.userId, request.body);
-      return { success: true, data: user };
-    }
-  );
+  app.patch('/v1/auth/users/:userId', { preHandler: adminGuard }, async (request) => {
+    const { userId } = parseWith(userIdParamsSchema, request.params);
+    const body = parseWith(updateUserSchema, request.body);
+    const user = await authService.updateUser(userId, body);
+    return { success: true, data: user };
+  });
 
-  app.delete<{ Params: { userId: string } }>(
-    '/v1/auth/users/:userId',
-    {
-      preHandler: adminGuard,
-      schema: {
-        params: {
-          type: 'object',
-          required: ['userId'],
-          properties: {
-            userId: { type: 'string', format: 'uuid' },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const user = await authService.softDeleteUser(request.params.userId);
-      return { success: true, data: user };
-    }
-  );
+  app.delete('/v1/auth/users/:userId', { preHandler: adminGuard }, async (request) => {
+    const { userId } = parseWith(userIdParamsSchema, request.params);
+    const user = await authService.softDeleteUser(userId);
+    return { success: true, data: user };
+  });
 
-  app.post<{ Params: { userId: string } }>(
-    '/v1/auth/users/:userId/restore',
-    {
-      preHandler: adminGuard,
-      schema: {
-        params: {
-          type: 'object',
-          required: ['userId'],
-          properties: {
-            userId: { type: 'string', format: 'uuid' },
-          },
-        },
-      },
-    },
-    async (request) => {
-      const user = await authService.restoreUser(request.params.userId);
-      return { success: true, data: user };
-    }
-  );
+  app.post('/v1/auth/users/:userId/restore', { preHandler: adminGuard }, async (request) => {
+    const { userId } = parseWith(userIdParamsSchema, request.params);
+    const user = await authService.restoreUser(userId);
+    return { success: true, data: user };
+  });
 
-  app.patch<{ Params: { serviceId: string }; Body: UpdateServiceStatusInput }>(
+  app.patch(
     '/v1/auth/services/:serviceId/status',
-    {
-      preHandler: adminGuard,
-      schema: {
-        params: {
-          type: 'object',
-          required: ['serviceId'],
-          properties: {
-            serviceId: { type: 'string', format: 'uuid' },
-          },
-        },
-        body: {
-          type: 'object',
-          required: ['status'],
-          additionalProperties: false,
-          properties: {
-            status: { type: 'string', enum: ['active', 'inactive', 'disabled'] },
-          },
-        },
-      },
-    },
+    { preHandler: adminGuard },
     async (request) => {
-      const service = await authService.updateServiceStatus(
-        request.params.serviceId,
-        request.body.status
-      );
+      const { serviceId } = parseWith(serviceIdParamsSchema, request.params);
+      const { status } = parseWith(updateServiceStatusSchema, request.body);
+      const service = await authService.updateServiceStatus(serviceId, status);
       return { success: true, data: service };
     }
   );

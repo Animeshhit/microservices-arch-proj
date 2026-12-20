@@ -1,27 +1,32 @@
 {
   "name": "auth-service",
   "version": "1.0.0",
-  "description": "Authentication microservice built with Node.js, TypeScript, Fastify, bcrypt, JWT, and @app/core",
+  "description": "Authentication microservice built with Node.js, TypeScript, Fastify, Prisma, Zod, bcrypt, JWT, and @app/core",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
-    "build": "tsc",
+    "prisma:generate": "prisma generate",
+    "dev": "prisma generate && tsx watch --env-file-if-exists=.env src/server.ts",
+    "build": "prisma generate && tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "prisma generate && tsc --noEmit"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "@app/core": "*",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.2",
     "fastify": "^5.12.10",
-    "jsonwebtoken": "^9.0.2"
+    "jsonwebtoken": "^9.0.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.9",
     "@types/node": "^22.0.0",
+    "prisma": "^7.10.1",
     "tsx": "^4.21.0",
     "typescript": "^5.7.0"
   }

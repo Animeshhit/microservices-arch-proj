@@ -1,0 +1,30 @@
+// Models map onto the tables created by ensureAuthSchema() (src/modules/auth/schema.ts).
+// The case-insensitive unique index on LOWER(email) cannot be expressed here, so it lives in that DDL.
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model AuthUser {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String    @db.VarChar(255)
+  passwordHash String    @map("password_hash")
+  role         String    @default("user") @db.VarChar(32)
+  status       String    @default("active") @db.VarChar(32)
+  serviceUrl   String?   @map("service_url")
+  isActive     Boolean   @default(true) @map("is_active")
+  isDeleted    Boolean   @default(false) @map("is_deleted")
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("auth_users")
+}

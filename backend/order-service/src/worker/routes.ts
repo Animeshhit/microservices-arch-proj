@@ -1,11 +1,17 @@
 import { AppError, BadRequestError, ForbiddenError, UnauthorizedError } from '@app/core/errors';
 import { verifyJwtToken, type AuthUserClaims } from '@app/core/middleware';
+import { parseWith } from '@app/core/validation';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { z } from 'zod';
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_PRODUCT,
+  createProductSchema,
+  getProductQuerySchema,
+  listProductsQuerySchema,
+  productIdParamsSchema,
+  productImageParamsSchema,
+  updateProductSchema,
   type ProductService,
 } from '../modules/products/index.js';
 import type { Runtime } from './runtime.js';
@@ -14,48 +20,6 @@ export type AuthUser = AuthUserClaims;
 
 export interface RouteEnv {
   Variables: { runtime: Runtime; user: AuthUser; products: ProductService };
-}
-
-// ---------------- Validation (mirrors the Fastify JSON schemas) ----------------
-
-const status = z.enum(['draft', 'active', 'archived']);
-
-const productFields = {
-  name: z.string().min(1).max(200),
-  sku: z.string().max(100).nullable(),
-  description: z.string().max(5000).nullable(),
-  price: z.number().min(0).max(1_000_000_000),
-  currency: z.string().regex(/^[A-Za-z]{3}$/),
-  stock: z.number().int().min(0).max(1_000_000_000),
-  status,
-  // Schema-less, capped so one product cannot bloat the table.
-  attributes: z
-    .record(z.string(), z.unknown())
-    .refine((value) => Object.keys(value).length <= 50, 'attributes: at most 50 properties'),
-};
-
-const createSchema = z.object(productFields).partial().required({ name: true });
-const updateSchema = z.object(productFields).partial();
-const idParam = z.uuid();
-
-const listQuerySchema = z.object({
-  search: z.string().max(200).optional(),
-  status: status.optional(),
-  deleted: z.enum(['exclude', 'include', 'only']).optional(),
-  page: z.coerce.number().int().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  sort: z.enum(['createdAt', 'updatedAt', 'name', 'price', 'stock']).optional(),
-  order: z.enum(['asc', 'desc']).optional(),
-});
-
-function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
-  const result = schema.safeParse(data);
-  if (!result.success) {
-    const first = result.error.issues[0];
-    const where = first?.path.length ? `${first.path.join('.')}: ` : '';
-    throw new AppError(`${where}${first?.message ?? 'Invalid request'}`, 400, 'VALIDATION_ERROR', result.error.issues);
-  }
-  return result.data;
 }
 
 async function readJson(c: Context): Promise<unknown> {
@@ -121,48 +85,44 @@ export function productRoutes({ bootstrap, prepare }: ProductRouteHooks): Hono<R
   const adminOnly = guard('admin');
 
   app.post('/', write, async (c) => {
-    const body = parse(createSchema, await readJson(c));
+    const body = parseWith(createProductSchema, await readJson(c));
     const product = await c.var.products.create(body, c.var.user.sub);
     return c.json({ success: true, data: product }, 201);
   });
 
   app.get('/', read, async (c) => {
-    const query = parse(listQuerySchema, c.req.query());
+    const query = parseWith(listProductsQuerySchema, c.req.query());
     if (query.deleted && query.deleted !== 'exclude') assertAdmin(c.var.user.role);
     return c.json({ success: true, data: await c.var.products.list(query) });
   });
 
   app.get('/:id', read, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
-    const { includeDeleted: raw } = parse(
-      z.object({ includeDeleted: z.enum(['true', 'false']).optional() }),
-      c.req.query()
-    );
-    const includeDeleted = raw === 'true';
+    const { id } = parseWith(productIdParamsSchema, c.req.param());
+    const includeDeleted = parseWith(getProductQuerySchema, c.req.query()).includeDeleted === true;
     if (includeDeleted) assertAdmin(c.var.user.role);
     return c.json({ success: true, data: await c.var.products.get(id, { includeDeleted }) });
   });
 
   app.patch('/:id', write, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
-    const body = parse(updateSchema, await readJson(c));
+    const { id } = parseWith(productIdParamsSchema, c.req.param());
+    const body = parseWith(updateProductSchema, await readJson(c));
     return c.json({ success: true, data: await c.var.products.update(id, body) });
   });
 
   // Soft delete
   app.delete('/:id', write, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
+    const { id } = parseWith(productIdParamsSchema, c.req.param());
     return c.json({ success: true, data: await c.var.products.softDelete(id) });
   });
 
   app.post('/:id/restore', adminOnly, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
+    const { id } = parseWith(productIdParamsSchema, c.req.param());
     return c.json({ success: true, data: await c.var.products.restore(id) });
   });
 
   // multipart/form-data, one or many file parts (any field name)
   app.post('/:id/images', write, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
+    const { id } = parseWith(productIdParamsSchema, c.req.param());
     if (!c.req.header('content-type')?.toLowerCase().includes('multipart/form-data')) {
       throw new BadRequestError('Content-Type must be multipart/form-data');
     }
@@ -201,8 +161,7 @@ export function productRoutes({ bootstrap, prepare }: ProductRouteHooks): Hono<R
   });
 
   app.delete('/:id/images/:imageId', write, async (c) => {
-    const id = parse(idParam, c.req.param('id'));
-    const imageId = parse(idParam, c.req.param('imageId'));
+    const { id, imageId } = parseWith(productImageParamsSchema, c.req.param());
     return c.json({ success: true, data: await c.var.products.removeImage(id, imageId) });
   });
 

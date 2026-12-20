@@ -1,7 +1,8 @@
 import { getEnv, getEnvNumber, requireEnv } from '@app/core/config';
-import { createPostgresPool } from '@app/core/db';
+import { createPrismaPgAdapter } from '@app/core/prisma';
 import { startServiceServer } from '@app/core/http';
 import { buildApp } from './app.js';
+import { PrismaClient } from './generated/prisma/client.js';
 import {
   AuthService,
   ensureAuthSchema,
@@ -20,14 +21,16 @@ const jwtSecret = requireEnv('JWT_SECRET');
 const jwtExpiresIn = getEnv('JWT_EXPIRES_IN', '1d') ?? '1d';
 const saltRounds = getEnvNumber('BCRYPT_SALT_ROUNDS', 10);
 
-const db = createPostgresPool({
-  connectionString: databaseUrl,
-  applicationName: serviceName,
+const prisma = new PrismaClient({
+  adapter: createPrismaPgAdapter({
+    connectionString: databaseUrl,
+    applicationName: serviceName,
+  }),
 });
 
-await ensureAuthSchema(db);
+await ensureAuthSchema(prisma);
 
-const seedResult = await seedAdminUser(db, {
+const seedResult = await seedAdminUser(prisma, {
   name: getEnv('SEED_ADMIN_NAME', 'Admin'),
   email: getEnv('SEED_ADMIN_EMAIL', 'admin@admin.com'),
   password: getEnv('SEED_ADMIN_PASSWORD', 'admin'),
@@ -48,7 +51,7 @@ const builtinServices = [
 ];
 
 const authService = new AuthService({
-  db,
+  prisma,
   jwt: {
     secret: jwtSecret,
     expiresIn: jwtExpiresIn,
@@ -61,7 +64,7 @@ const authService = new AuthService({
 const app = buildApp({
   serviceName,
   logLevel,
-  readinessCheck: () => db.ping(),
+  readinessCheck: () => prisma.$queryRaw`SELECT 1`.then(() => true),
   authService,
 });
 
@@ -74,5 +77,5 @@ await startServiceServer({
   serviceName,
   port,
   host,
-  onShutdown: () => db.close(),
+  onShutdown: () => prisma.$disconnect(),
 });
