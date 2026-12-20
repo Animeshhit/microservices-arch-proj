@@ -10,8 +10,8 @@
     "build": "prisma generate && tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "typecheck": "prisma generate && tsc --noEmit",
-    "dev:worker": "prisma generate && wrangler dev",
-    "deploy:worker": "prisma generate && wrangler deploy"
+    "dev:worker": "prisma generate && npx wrangler@4 dev",
+    "deploy:worker": "prisma generate && npx wrangler@4 deploy"
   },
   "engines": {
     "node": ">=20"

@@ -3,11 +3,8 @@ import { BadRequestError, ConflictError, NotFoundError } from '@app/core/errors'
 import type { NeonStorageProvider } from '@app/core/storage';
 import type { PaginatedResult } from '@app/core/types';
 import type { UploadInput } from '@app/core/upload';
-import {
-  Prisma,
-  type PrismaClient,
-  type Product as ProductModel,
-} from '../../generated/node/client.js';
+// Types only: a value import from the Node client would bundle its runtime into the Worker.
+import type { Prisma, PrismaClient, Product as ProductModel } from '../../generated/node/client.js';
 import type { Product, ProductImage } from './types.js';
 import type {
   CreateProductInput,
@@ -46,8 +43,12 @@ function nullIfBlank(value: string | null | undefined): string | null {
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
+/** Prisma error code (P2002, P2025, ...). Duck-typed so it works with both generated clients. */
 function prismaCode(err: unknown): string | undefined {
-  return err instanceof Prisma.PrismaClientKnownRequestError ? err.code : undefined;
+  if (err && typeof err === 'object' && 'code' in err && 'clientVersion' in err) {
+    return String(err.code);
+  }
+  return undefined;
 }
 
 export class ProductService {
