@@ -13,6 +13,10 @@
       "types": "./dist/config/index.d.ts",
       "default": "./dist/config/index.js"
     },
+    "./config-manager": {
+      "types": "./dist/config-manager/index.d.ts",
+      "default": "./dist/config-manager/index.js"
+    },
     "./logger": {
       "types": "./dist/logger/index.d.ts",
       "default": "./dist/logger/index.js"

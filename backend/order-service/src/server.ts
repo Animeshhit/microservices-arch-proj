@@ -1,30 +1,41 @@
-import { loadBaseServiceConfig } from '@app/core/config';
-import { createPostgresPool } from '@app/core/db';
+import { getEnv } from '@app/core/config';
+import {
+  createConfigManager,
+  createGlobalConfigManager,
+} from '@app/core/config-manager';
+import { createPostgresPoolFromGlobalConfig } from '@app/core/db';
 import { startServiceServer } from '@app/core/http';
 import { buildApp } from './app.js';
 
-const config = loadBaseServiceConfig({
-  serviceName: 'order-service',
-  port: 3001,
+const serviceName = getEnv('SERVICE_NAME', 'order-service') ?? 'order-service';
+
+// Shared infra config ("global config" group) holds DB URL and other cross-service keys.
+const globalConfig = createGlobalConfigManager();
+// Service-level config ("order-service" group) holds keys specific to this service.
+const serviceConfig = createConfigManager({ group: serviceName });
+
+await Promise.all([globalConfig.load(), serviceConfig.load()]);
+
+const port = serviceConfig.getNumber('PORT', Number(process.env.PORT) || 3001) ?? 3001;
+const host = serviceConfig.getString('HOST', process.env.HOST ?? '0.0.0.0') ?? '0.0.0.0';
+const logLevel = serviceConfig.getString('LOG_LEVEL', process.env.LOG_LEVEL ?? 'info') ?? 'info';
+
+// Core reads DATABASE_URL from the "global config" group directly (no service name needed).
+const db = await createPostgresPoolFromGlobalConfig({
+  configManager: globalConfig,
+  applicationName: serviceName,
 });
 
-const db = config.databaseUrl
-  ? createPostgresPool({
-      connectionString: config.databaseUrl,
-      applicationName: config.serviceName,
-    })
-  : undefined;
-
 const app = buildApp({
-  serviceName: config.serviceName,
-  logLevel: config.logLevel,
-  readinessCheck: db ? () => db.ping() : undefined,
+  serviceName,
+  logLevel,
+  readinessCheck: () => db.ping(),
 });
 
 await startServiceServer({
   app,
-  serviceName: config.serviceName,
-  port: config.port,
-  host: config.host,
-  onShutdown: db ? () => db.close() : undefined,
+  serviceName,
+  port,
+  host,
+  onShutdown: () => db.close(),
 });

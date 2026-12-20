@@ -92,4 +92,74 @@ export function createPostgresPool(options: PostgresPoolOptions): PostgresClient
   };
 }
 
+export interface PostgresFromConfigManagerOptions
+  extends Omit<PostgresPoolOptions, 'connectionString'> {
+  /**
+   * Key name inside the service's config group holding the Neon Postgres URL (default: "DATABASE_URL").
+   */
+  key?: string;
+}
+
+export async function createPostgresPoolFromConfigManager(
+  configManager: import('../config-manager/index.js').ConfigManagerClient,
+  options: PostgresFromConfigManagerOptions = {}
+): Promise<PostgresClient> {
+  const { key = 'DATABASE_URL', applicationName, ...poolOptions } = options;
+
+  if (!configManager.isLoaded()) {
+    await configManager.load();
+  }
+
+  const connectionString = configManager.getDatabaseUrl(key);
+
+  return createPostgresPool({
+    ...poolOptions,
+    connectionString,
+    applicationName: applicationName ?? configManager.group,
+  });
+}
+
+export interface PostgresFromGlobalConfigOptions
+  extends PostgresFromConfigManagerOptions {
+  /**
+   * Optional pre-created global config manager client to reuse (avoids an extra HTTP fetch).
+   */
+  configManager?: import('../config-manager/index.js').ConfigManagerClient;
+  /**
+   * Optional override for the global config group name (default: "global config" or GLOBAL_CONFIG_GROUP).
+   */
+  globalGroup?: string;
+  /**
+   * Optional explicit admin-service base URL override.
+   */
+  baseUrl?: string;
+  /**
+   * Optional API key override sent as `x-api-key`.
+   */
+  apiKey?: string;
+}
+
+export async function createPostgresPoolFromGlobalConfig(
+  options: PostgresFromGlobalConfigOptions = {}
+): Promise<PostgresClient> {
+  const {
+    configManager,
+    globalGroup,
+    baseUrl,
+    apiKey,
+    ...poolOptions
+  } = options;
+
+  const { createGlobalConfigManager } = await import('../config-manager/index.js');
+  const client =
+    configManager ??
+    createGlobalConfigManager({
+      group: globalGroup,
+      baseUrl,
+      apiKey,
+    });
+
+  return createPostgresPoolFromConfigManager(client, poolOptions);
+}
+
 export type { Pool, PoolClient, PoolConfig, QueryResult, QueryResultRow };
