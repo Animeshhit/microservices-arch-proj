@@ -3,8 +3,6 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/components/theme-provider';
-import { AppShell } from '@/components/app-shell';
-import { getServiceStatus } from '@/lib/api';
 import './globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -30,15 +28,11 @@ export const metadata: Metadata = {
     'Compact monochrome configuration manager for microservices groups, mapped key-value pairs, soft-delete recovery, and audit logs.',
 };
 
-export const dynamic = 'force-dynamic';
-
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const status = await getServiceStatus();
-
   return (
     <html
       lang="en"
@@ -53,7 +47,7 @@ export default async function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider>
-            <AppShell status={status}>{children}</AppShell>
+            {children}
             <Toaster position="bottom-right" richColors={false} />
           </TooltipProvider>
         </ThemeProvider>

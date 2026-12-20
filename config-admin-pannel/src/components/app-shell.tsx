@@ -8,10 +8,12 @@ import {
   Database,
   FolderKanban,
   LayoutDashboard,
+  LogOut,
   Menu,
   ScrollText,
   SlidersHorizontal,
 } from 'lucide-react';
+import { logoutAction } from '@/app/actions';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -23,7 +25,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { ThemeToggle } from '@/components/theme-toggle';
-import type { ServiceStatus } from '@/lib/types';
+import type { ServiceStatus, SessionUser } from '@/lib/types';
 
 interface NavItem {
   href: string;
@@ -55,10 +57,14 @@ const NAV_ITEMS: NavItem[] = [
 
 function SidebarContent({
   status,
+  user,
+  canWrite,
   pathname,
   onNavigate,
 }: {
   status: ServiceStatus;
+  user: SessionUser;
+  canWrite: boolean;
   pathname: string;
   onNavigate?: () => void;
 }) {
@@ -117,7 +123,7 @@ function SidebarContent({
 
       <Separator className="opacity-70" />
 
-      {/* Service Status Footer */}
+      {/* Service Status & User Footer */}
       <div className="space-y-2 p-2.5">
         <div className="rounded-md border border-border/80 bg-background/45 p-2">
           <div className="flex items-center justify-between gap-2">
@@ -145,6 +151,33 @@ function SidebarContent({
           </p>
         </div>
 
+        <div className="rounded-md border border-border/80 bg-background/45 p-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium text-foreground">
+                {user.name}
+              </p>
+              <p className="truncate font-mono text-[10px] text-muted-foreground">
+                {user.email}
+              </p>
+            </div>
+            <span className="shrink-0 rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground">
+              {canWrite ? 'admin' : 'read'}
+            </span>
+          </div>
+          <form action={logoutAction} className="mt-2">
+            <Button
+              type="submit"
+              variant="outline"
+              size="xs"
+              className="w-full justify-center gap-1.5 text-[10.5px]"
+            >
+              <LogOut className="size-3" />
+              Sign out
+            </Button>
+          </form>
+        </div>
+
         <div className="flex items-center justify-between px-1">
           <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
             <Activity className="size-3" />
@@ -159,9 +192,13 @@ function SidebarContent({
 
 export function AppShell({
   status,
+  user,
+  canWrite,
   children,
 }: {
   status: ServiceStatus;
+  user: SessionUser;
+  canWrite: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -181,7 +218,12 @@ export function AppShell({
     <div className="flex min-h-screen w-full">
       {/* Desktop Sidebar */}
       <aside className="glass-sidebar sticky top-0 hidden h-screen w-56 shrink-0 lg:block">
-        <SidebarContent status={status} pathname={pathname} />
+        <SidebarContent
+          status={status}
+          user={user}
+          canWrite={canWrite}
+          pathname={pathname}
+        />
       </aside>
 
       {/* Main Content */}
@@ -207,6 +249,8 @@ export function AppShell({
                 </SheetHeader>
                 <SidebarContent
                   status={status}
+                  user={user}
+                  canWrite={canWrite}
                   pathname={pathname}
                   onNavigate={() => setMobileOpen(false)}
                 />

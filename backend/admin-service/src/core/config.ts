@@ -8,6 +8,10 @@ export interface AdminServiceConfig {
   logLevel: string;
   mongoUri: string;
   mongoDbName?: string;
+  jwtSecret?: string;
+  authServiceUrl?: string;
+  adminEmail: string;
+  globalConfigSlug: string;
 }
 
 function getEnv(key: string, fallback?: string): string | undefined {
@@ -47,5 +51,9 @@ export function loadConfig(): AdminServiceConfig {
     logLevel: getEnv('LOG_LEVEL', 'info') ?? 'info',
     mongoUri: requireEnv('MONGODB_URI'),
     mongoDbName: getEnv('MONGODB_DB_NAME'),
+    jwtSecret: getEnv('JWT_SECRET'),
+    authServiceUrl: getEnv('AUTH_SERVICE_URL'),
+    adminEmail: (getEnv('ADMIN_EMAIL', 'admin@admin.com') ?? 'admin@admin.com').toLowerCase(),
+    globalConfigSlug: (getEnv('GLOBAL_CONFIG_SLUG', 'global-config') ?? 'global-config').toLowerCase(),
   };
 }

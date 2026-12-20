@@ -1,3 +1,4 @@
+import { getAuthToken } from './auth';
 import type {
   ApiFailure,
   ApiSuccess,
@@ -35,6 +36,12 @@ export async function adminFetch<T>(
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('content-type')) {
     headers.set('content-type', 'application/json');
+  }
+  if (!headers.has('authorization')) {
+    const token = await getAuthToken();
+    if (token) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
   }
 
   let response: Response;

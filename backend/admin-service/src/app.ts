@@ -1,5 +1,9 @@
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
-import { createLoggerOptions, registerErrorHandlers } from './core/index.js';
+import {
+  type AdminAuthMiddleware,
+  createLoggerOptions,
+  registerErrorHandlers,
+} from './core/index.js';
 import {
   type ConfigManagerService,
   registerConfigManagerRoutes,
@@ -11,6 +15,7 @@ export interface BuildAppOptions {
   fastifyOptions?: FastifyServerOptions;
   readinessCheck: () => Promise<boolean>;
   configManagerService?: ConfigManagerService;
+  authMiddleware?: AdminAuthMiddleware;
 }
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
@@ -20,6 +25,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     fastifyOptions = {},
     readinessCheck,
     configManagerService,
+    authMiddleware,
   } = options;
 
   const app = Fastify({
@@ -64,7 +70,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   if (configManagerService) {
-    registerConfigManagerRoutes(app, configManagerService);
+    if (!authMiddleware) {
+      throw new Error('authMiddleware is required when configManagerService is registered');
+    }
+    registerConfigManagerRoutes(app, configManagerService, authMiddleware);
   }
 
   return app;

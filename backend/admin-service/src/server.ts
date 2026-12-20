@@ -1,4 +1,8 @@
-import { connectMongo, loadConfig } from './core/index.js';
+import {
+  connectMongo,
+  createAdminAuthMiddleware,
+  loadConfig,
+} from './core/index.js';
 import {
   ConfigManagerService,
   ensureConfigManagerIndexes,
@@ -15,15 +19,26 @@ async function main(): Promise<void> {
 
   await ensureConfigManagerIndexes(mongo.db);
   const configManagerService = new ConfigManagerService(mongo.db);
+  const authMiddleware = createAdminAuthMiddleware({
+    secret: config.jwtSecret,
+    db: mongo.db,
+    globalConfigSlug: config.globalConfigSlug,
+    authServiceUrl: config.authServiceUrl,
+    adminEmail: config.adminEmail,
+  });
 
   const app = buildApp({
     serviceName: config.serviceName,
     logLevel: config.logLevel,
     readinessCheck: () => mongo.ping(),
     configManagerService,
+    authMiddleware,
   });
 
-  app.log.info('Connected to MongoDB and ensured config-manager indexes');
+  app.log.info(
+    { adminEmail: config.adminEmail },
+    'Connected to MongoDB, ensured indexes, and enabled JWT auth middleware'
+  );
 
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {

@@ -16,9 +16,11 @@
   "dependencies": {
     "dotenv": "^16.4.7",
     "fastify": "^5.12.10",
+    "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.10.1"
   },
   "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
     "tsx": "^4.21.0",
     "typescript": "^5.7.0"

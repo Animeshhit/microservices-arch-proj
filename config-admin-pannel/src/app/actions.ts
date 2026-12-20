@@ -1,13 +1,84 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { adminFetch, AdminApiError } from '@/lib/api';
+import {
+  clearAuthCookie,
+  getAuthServiceUrl,
+  setAuthCookie,
+} from '@/lib/auth';
 import type {
   ActionResult,
+  ApiFailure,
+  ApiSuccess,
   ConfigEntry,
   ConfigGroup,
   ConfigValue,
+  LoginResponse,
 } from '@/lib/types';
+
+export async function loginAction(input: {
+  email: string;
+  password: string;
+}): Promise<ActionResult<{ email: string; name: string; role: string }>> {
+  const email = input.email.trim();
+  const password = input.password;
+
+  if (!email || !password) {
+    return { ok: false, error: 'Email and password are required' };
+  }
+
+  const url = `${getAuthServiceUrl()}/v1/auth/login`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({ email, password }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Unable to reach auth-service';
+    return {
+      ok: false,
+      error: `Cannot connect to auth-service at ${getAuthServiceUrl()} (${reason})`,
+    };
+  }
+
+  const payload = (await response.json().catch(() => null)) as
+    | ApiSuccess<LoginResponse>
+    | ApiFailure
+    | null;
+
+  if (!response.ok || !payload || !('success' in payload) || !payload.success) {
+    const message =
+      payload && 'error' in payload
+        ? payload.error.message
+        : `Login failed (HTTP ${response.status})`;
+    return { ok: false, error: message };
+  }
+
+  await setAuthCookie(payload.data.token);
+
+  return {
+    ok: true,
+    data: {
+      email: payload.data.user.email,
+      name: payload.data.user.name,
+      role: payload.data.user.role,
+    },
+  };
+}
+
+export async function logoutAction(): Promise<never> {
+  await clearAuthCookie();
+  redirect('/login');
+}
 
 function toErrorMessage(err: unknown): string {
   if (err instanceof AdminApiError) return err.message;

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { AdminAuthMiddleware } from '../../core/index.js';
 import type { ConfigManagerService } from './service.js';
 import type {
   CreateConfigInput,
@@ -45,13 +46,18 @@ const logsQuerySchema = {
 
 export function registerConfigManagerRoutes(
   app: FastifyInstance,
-  service: ConfigManagerService
+  service: ConfigManagerService,
+  auth: AdminAuthMiddleware
 ): void {
+  const readGuard = [auth.authenticate];
+  const writeGuard = [auth.requireAdminEmail];
+
   // ---------------- Groups CRUD (soft delete only) ----------------
 
   app.post<{ Body: CreateGroupInput }>(
     '/v1/groups',
     {
+      preHandler: writeGuard,
       schema: {
         body: {
           type: 'object',
@@ -66,7 +72,7 @@ export function registerConfigManagerRoutes(
       },
     },
     async (request, reply) => {
-      const group = await service.createGroup(request.body);
+      const group = await service.createGroup(request.body, request.user?.email ?? null);
       return reply.status(201).send({ success: true, data: group });
     }
   );
@@ -74,6 +80,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Querystring: ListGroupsQuery }>(
     '/v1/groups',
     {
+      preHandler: readGuard,
       schema: {
         querystring: {
           type: 'object',
@@ -93,6 +100,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Params: { groupId: string }; Querystring: { includeDeleted?: boolean } }>(
     '/v1/groups/:groupId',
     {
+      preHandler: readGuard,
       schema: {
         params: groupParamsSchema,
         querystring: {
@@ -115,6 +123,7 @@ export function registerConfigManagerRoutes(
   app.patch<{ Params: { groupId: string }; Body: UpdateGroupInput }>(
     '/v1/groups/:groupId',
     {
+      preHandler: writeGuard,
       schema: {
         params: groupParamsSchema,
         body: {
@@ -129,7 +138,11 @@ export function registerConfigManagerRoutes(
       },
     },
     async (request) => {
-      const group = await service.updateGroup(request.params.groupId, request.body);
+      const group = await service.updateGroup(
+        request.params.groupId,
+        request.body,
+        request.user?.email ?? null
+      );
       return { success: true, data: group };
     }
   );
@@ -137,12 +150,16 @@ export function registerConfigManagerRoutes(
   app.delete<{ Params: { groupId: string } }>(
     '/v1/groups/:groupId',
     {
+      preHandler: writeGuard,
       schema: {
         params: groupParamsSchema,
       },
     },
     async (request) => {
-      const result = await service.softDeleteGroup(request.params.groupId);
+      const result = await service.softDeleteGroup(
+        request.params.groupId,
+        request.user?.email ?? null
+      );
       return { success: true, data: result };
     }
   );
@@ -150,12 +167,16 @@ export function registerConfigManagerRoutes(
   app.post<{ Params: { groupId: string } }>(
     '/v1/groups/:groupId/restore',
     {
+      preHandler: writeGuard,
       schema: {
         params: groupParamsSchema,
       },
     },
     async (request) => {
-      const group = await service.restoreGroup(request.params.groupId);
+      const group = await service.restoreGroup(
+        request.params.groupId,
+        request.user?.email ?? null
+      );
       return { success: true, data: group };
     }
   );
@@ -165,6 +186,7 @@ export function registerConfigManagerRoutes(
   app.post<{ Params: { groupId: string }; Body: CreateConfigInput }>(
     '/v1/groups/:groupId/configs',
     {
+      preHandler: writeGuard,
       schema: {
         params: groupParamsSchema,
         body: {
@@ -182,7 +204,11 @@ export function registerConfigManagerRoutes(
       },
     },
     async (request, reply) => {
-      const entry = await service.createConfig(request.params.groupId, request.body);
+      const entry = await service.createConfig(
+        request.params.groupId,
+        request.body,
+        request.user?.email ?? null
+      );
       return reply.status(201).send({ success: true, data: entry });
     }
   );
@@ -190,6 +216,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Params: { groupId: string }; Querystring: ListConfigsQuery }>(
     '/v1/groups/:groupId/configs',
     {
+      preHandler: readGuard,
       schema: {
         params: groupParamsSchema,
         querystring: {
@@ -210,6 +237,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Params: { groupId: string } }>(
     '/v1/groups/:groupId/map',
     {
+      preHandler: readGuard,
       schema: {
         params: groupParamsSchema,
       },
@@ -226,6 +254,7 @@ export function registerConfigManagerRoutes(
   }>(
     '/v1/groups/:groupId/configs/:configId',
     {
+      preHandler: readGuard,
       schema: {
         params: configParamsSchema,
         querystring: {
@@ -252,6 +281,7 @@ export function registerConfigManagerRoutes(
   }>(
     '/v1/groups/:groupId/configs/:configId',
     {
+      preHandler: writeGuard,
       schema: {
         params: configParamsSchema,
         body: {
@@ -271,7 +301,8 @@ export function registerConfigManagerRoutes(
       const entry = await service.updateConfig(
         request.params.groupId,
         request.params.configId,
-        request.body
+        request.body,
+        request.user?.email ?? null
       );
       return { success: true, data: entry };
     }
@@ -280,6 +311,7 @@ export function registerConfigManagerRoutes(
   app.delete<{ Params: { groupId: string; configId: string } }>(
     '/v1/groups/:groupId/configs/:configId',
     {
+      preHandler: writeGuard,
       schema: {
         params: configParamsSchema,
       },
@@ -287,7 +319,8 @@ export function registerConfigManagerRoutes(
     async (request) => {
       const entry = await service.softDeleteConfig(
         request.params.groupId,
-        request.params.configId
+        request.params.configId,
+        request.user?.email ?? null
       );
       return { success: true, data: entry };
     }
@@ -296,6 +329,7 @@ export function registerConfigManagerRoutes(
   app.post<{ Params: { groupId: string; configId: string } }>(
     '/v1/groups/:groupId/configs/:configId/restore',
     {
+      preHandler: writeGuard,
       schema: {
         params: configParamsSchema,
       },
@@ -303,7 +337,8 @@ export function registerConfigManagerRoutes(
     async (request) => {
       const entry = await service.restoreConfig(
         request.params.groupId,
-        request.params.configId
+        request.params.configId,
+        request.user?.email ?? null
       );
       return { success: true, data: entry };
     }
@@ -314,6 +349,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Querystring: ListLogsQuery }>(
     '/v1/logs',
     {
+      preHandler: readGuard,
       schema: {
         querystring: logsQuerySchema,
       },
@@ -327,6 +363,7 @@ export function registerConfigManagerRoutes(
   app.get<{ Params: { groupId: string }; Querystring: ListLogsQuery }>(
     '/v1/groups/:groupId/logs',
     {
+      preHandler: readGuard,
       schema: {
         params: groupParamsSchema,
         querystring: logsQuerySchema,
@@ -347,6 +384,7 @@ export function registerConfigManagerRoutes(
   }>(
     '/v1/groups/:groupId/configs/:configId/logs',
     {
+      preHandler: readGuard,
       schema: {
         params: configParamsSchema,
         querystring: logsQuerySchema,

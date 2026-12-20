@@ -108,3 +108,23 @@ export interface ServiceStatus {
   service?: string;
   error?: string;
 }
+
+export interface SessionUser {
+  sub: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export interface AuthUserRecord {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export interface LoginResponse {
+  user: AuthUserRecord;
+  token: string;
+  expiresIn: string;
+}

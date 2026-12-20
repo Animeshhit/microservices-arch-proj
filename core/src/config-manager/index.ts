@@ -40,6 +40,11 @@ export interface ConfigManagerOptions {
    */
   apiKey?: string;
   /**
+   * Optional JWT bearer token sent as `Authorization: Bearer <token>` header
+   * (falls back to process.env.CONFIG_MANAGER_TOKEN).
+   */
+  token?: string;
+  /**
    * Additional HTTP headers sent with every config manager request.
    */
   headers?: Record<string, string>;
@@ -157,6 +162,7 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
   const timeoutMs = options.timeoutMs ?? 5_000;
   const cacheTtlMs = options.cacheTtlMs ?? 0;
   const apiKey = options.apiKey ?? process.env.CONFIG_MANAGER_API_KEY;
+  const bearerToken = options.token ?? process.env.CONFIG_MANAGER_TOKEN;
   const baseHeaders = options.headers ?? {};
 
   let loaded = false;
@@ -172,6 +178,9 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
     };
     if (apiKey?.trim()) {
       headers['x-api-key'] = apiKey.trim();
+    }
+    if (bearerToken?.trim()) {
+      headers.authorization = `Bearer ${bearerToken.trim()}`;
     }
 
     let response: Response;
