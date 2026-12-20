@@ -116,11 +116,55 @@ export interface SessionUser {
   role: string;
 }
 
+export type UserRole = 'admin' | 'user' | 'service';
+export type AccountStatus = 'active' | 'inactive' | 'disabled';
+
 export interface AuthUserRecord {
   id: string;
   email: string;
   name: string;
-  role: string;
+  role: UserRole;
+  status: AccountStatus;
+  serviceUrl: string | null;
+  isActive: boolean;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UsersSummary {
+  totalUsers: number;
+  activeUsers: number;
+  deletedUsers: number;
+  totalServices: number;
+  activeServices: number;
+  inactiveServices: number;
+}
+
+export interface ListUsersResponse {
+  items: AuthUserRecord[];
+  summary: UsersSummary;
+}
+
+export interface ServiceHealthItem {
+  name: string;
+  url: string;
+  source: 'builtin' | 'registered';
+  online: boolean;
+  dbConnected: boolean;
+  uptime?: number;
+  statusLabel: string;
+  error?: string;
+}
+
+export interface ServicesHealthResponse {
+  totalServices: number;
+  onlineServices: number;
+  dbConnectedServices: number;
+  authDbConnected: boolean;
+  checkedAt: string;
+  services: ServiceHealthItem[];
 }
 
 export interface LoginResponse {

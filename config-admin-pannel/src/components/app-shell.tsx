@@ -12,6 +12,7 @@ import {
   Menu,
   ScrollText,
   SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import { logoutAction } from '@/app/actions';
 import { cn } from '@/lib/utils';
@@ -52,6 +53,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Audit Logs',
     icon: ScrollText,
     match: (p) => p === '/logs' || p.startsWith('/logs/'),
+  },
+  {
+    href: '/users',
+    label: 'Users & Services',
+    icon: Users,
+    match: (p) => p === '/users' || p.startsWith('/users/'),
   },
 ];
 
@@ -212,7 +219,9 @@ export function AppShell({
         ? 'Groups'
         : pathname.startsWith('/logs')
           ? 'Audit Logs'
-          : 'Config Admin';
+          : pathname.startsWith('/users')
+            ? 'Users & Services'
+            : 'Config Admin';
 
   return (
     <div className="flex min-h-screen w-full">

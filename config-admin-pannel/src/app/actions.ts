@@ -2,16 +2,18 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { adminFetch, AdminApiError } from '@/lib/api';
+import { adminFetch, AdminApiError, authFetch } from '@/lib/api';
 import {
   clearAuthCookie,
   getAuthServiceUrl,
   setAuthCookie,
 } from '@/lib/auth';
 import type {
+  AccountStatus,
   ActionResult,
   ApiFailure,
   ApiSuccess,
+  AuthUserRecord,
   ConfigEntry,
   ConfigGroup,
   ConfigValue,
@@ -264,3 +266,123 @@ export async function restoreConfigAction(
     return { ok: false, error: toErrorMessage(err) };
   }
 }
+
+// ---------------- Auth Users & Microservice Accounts (admin@admin.com) ----------------
+
+function revalidateUsers(): void {
+  revalidatePath('/');
+  revalidatePath('/users');
+}
+
+export async function registerAccountAction(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: 'user' | 'service';
+  serviceUrl?: string;
+}): Promise<ActionResult<AuthUserRecord>> {
+  try {
+    const body: Record<string, string | null> = {
+      name: input.name.trim(),
+      email: input.email.trim(),
+      password: input.password,
+      role: input.role,
+    };
+    if (input.role === 'service') {
+      body.serviceUrl = input.serviceUrl?.trim() ? input.serviceUrl.trim() : null;
+    }
+
+    const result = await authFetch<{ user: AuthUserRecord }>('/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    revalidateUsers();
+    return { ok: true, data: result.user };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function updateAccountAction(
+  userId: string,
+  input: {
+    name?: string;
+    email?: string;
+    password?: string;
+    serviceUrl?: string | null;
+  }
+): Promise<ActionResult<AuthUserRecord>> {
+  try {
+    const body: Record<string, string | null> = {};
+    if (input.name !== undefined) body.name = input.name.trim();
+    if (input.email !== undefined) body.email = input.email.trim();
+    if (input.password !== undefined && input.password !== '') {
+      body.password = input.password;
+    }
+    if (input.serviceUrl !== undefined) {
+      body.serviceUrl = input.serviceUrl?.trim() ? input.serviceUrl.trim() : null;
+    }
+
+    const user = await authFetch<AuthUserRecord>(
+      `/v1/auth/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }
+    );
+    revalidateUsers();
+    return { ok: true, data: user };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function softDeleteUserAction(
+  userId: string
+): Promise<ActionResult<AuthUserRecord>> {
+  try {
+    const user = await authFetch<AuthUserRecord>(
+      `/v1/auth/users/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+    revalidateUsers();
+    return { ok: true, data: user };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function restoreUserAction(
+  userId: string
+): Promise<ActionResult<AuthUserRecord>> {
+  try {
+    const user = await authFetch<AuthUserRecord>(
+      `/v1/auth/users/${encodeURIComponent(userId)}/restore`,
+      { method: 'POST' }
+    );
+    revalidateUsers();
+    return { ok: true, data: user };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+
+export async function updateServiceStatusAction(
+  serviceId: string,
+  status: AccountStatus
+): Promise<ActionResult<AuthUserRecord>> {
+  try {
+    const service = await authFetch<AuthUserRecord>(
+      `/v1/auth/services/${encodeURIComponent(serviceId)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
+    );
+    revalidateUsers();
+    return { ok: true, data: service };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}
+

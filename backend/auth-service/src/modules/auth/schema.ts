@@ -16,10 +16,23 @@ export async function ensureAuthSchema(db: PostgresClient): Promise<void> {
       email VARCHAR(255) NOT NULL,
       password_hash TEXT NOT NULL,
       role VARCHAR(32) NOT NULL DEFAULT 'user',
+      status VARCHAR(32) NOT NULL DEFAULT 'active',
+      service_url TEXT NULL,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+      deleted_at TIMESTAMPTZ NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  // Safe idempotent migrations for existing databases
+  await db.query(`
+    ALTER TABLE auth_users
+      ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active',
+      ADD COLUMN IF NOT EXISTS service_url TEXT NULL,
+      ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
   `);
 
   await db.query(`

@@ -1,15 +1,18 @@
-import { getAuthToken } from './auth';
+import { getAuthServiceUrl, getAuthToken } from './auth';
 import type {
   ApiFailure,
   ApiSuccess,
   ConfigEntry,
   ConfigGroup,
   GroupConfigMap,
+  ListUsersResponse,
   LogAction,
   LogEntityType,
   PaginatedLogs,
   ServiceHealthResponse,
+  ServicesHealthResponse,
   ServiceStatus,
+  UserRole,
 } from './types';
 
 export function getAdminServiceUrl(): string {
@@ -190,3 +193,86 @@ export async function fetchGroupLogs(
     `/v1/groups/${encodeURIComponent(groupId)}/logs${suffix}`
   );
 }
+
+export async function authFetch<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const baseUrl = getAuthServiceUrl();
+  const url = `${baseUrl}${path}`;
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  if (!headers.has('authorization')) {
+    const token = await getAuthToken();
+    if (token) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      cache: 'no-store',
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Unable to reach auth-service';
+    throw new AdminApiError(
+      `Cannot connect to auth-service at ${baseUrl} (${message})`,
+      503,
+      'SERVICE_UNREACHABLE'
+    );
+  }
+
+  const rawText = await response.text();
+  let parsed: unknown = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    const failure = parsed as ApiFailure | null;
+    const message =
+      failure?.error?.message || `auth-service responded with HTTP ${response.status}`;
+    const code = failure?.error?.code || 'API_ERROR';
+    throw new AdminApiError(message, response.status, code);
+  }
+
+  const payload = parsed as ApiSuccess<T> | T;
+  if (
+    payload !== null &&
+    typeof payload === 'object' &&
+    'success' in payload &&
+    (payload as ApiSuccess<T>).success === true &&
+    'data' in payload
+  ) {
+    return (payload as ApiSuccess<T>).data;
+  }
+  return payload as T;
+}
+
+export async function fetchUsersAndServices(params?: {
+  role?: UserRole;
+  includeDeleted?: boolean;
+  search?: string;
+}): Promise<ListUsersResponse> {
+  const qs = new URLSearchParams();
+  if (params?.role) qs.set('role', params.role);
+  if (params?.includeDeleted) qs.set('includeDeleted', 'true');
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return authFetch<ListUsersResponse>(`/v1/auth/users${suffix}`);
+}
+
+export async function fetchServicesHealth(): Promise<ServicesHealthResponse> {
+  return authFetch<ServicesHealthResponse>('/v1/auth/services/health');
+}
+
