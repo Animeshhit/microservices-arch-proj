@@ -13,7 +13,7 @@ All services get their secrets and settings from one place, the config manager (
 | **order-service** | Products API | Cloudflare Worker (Hono) | https://order-service.scm-mang.workers.dev |
 | **auth-service** | Login, JWT, users | Render (Node/Fastify) | https://auth-service-mfwk.onrender.com |
 | **admin-service** | Config manager (groups, configs, logs) | Render (Node/Fastify) | https://admin-service-ykst.onrender.com |
-| **config-admin-pannel** | Next.js admin UI for admin-service | Not deployed (local only, `:3000`) | – |
+| **config-admin-pannel** | Next.js admin UI for admin-service | deployed on Vercel | https://microservices-arch-proj.vercel.app |
 
 | Data store | Used by | Hosted on |
 |---|---|---|
