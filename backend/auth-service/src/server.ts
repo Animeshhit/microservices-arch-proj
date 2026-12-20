@@ -45,10 +45,6 @@ const builtinServices = [
     name: 'admin-service',
     url: getEnv('ADMIN_SERVICE_URL', 'http://127.0.0.1:3002') ?? 'http://127.0.0.1:3002',
   },
-  {
-    name: 'order-service',
-    url: getEnv('ORDER_SERVICE_URL', 'http://127.0.0.1:3001') ?? 'http://127.0.0.1:3001',
-  },
 ];
 
 const authService = new AuthService({
