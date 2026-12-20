@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { startTopLoader } from '@/components/top-loader';
 import {
   ArrowUpRight,
   Pencil,
@@ -104,6 +105,7 @@ export function GroupsManager({
   const handleToggleDeleted = (checked: boolean) => {
     const qs = new URLSearchParams();
     if (checked) qs.set('includeDeleted', 'true');
+    startTopLoader();
     router.push(qs.toString() ? `/groups?${qs.toString()}` : '/groups');
   };
 

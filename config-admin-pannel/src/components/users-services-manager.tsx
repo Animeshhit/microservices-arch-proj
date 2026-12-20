@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { startTopLoader } from '@/components/top-loader';
 import {
   Activity,
   Database,
@@ -260,6 +261,7 @@ export function UsersServicesManager({
   function handleToggleIncludeDeleted(checked: boolean) {
     const params = new URLSearchParams();
     if (checked) params.set('includeDeleted', 'true');
+    startTopLoader();
     router.push(params.toString() ? `/users?${params.toString()}` : '/users');
   }
 

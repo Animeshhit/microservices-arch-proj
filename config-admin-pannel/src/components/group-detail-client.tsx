@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { startTopLoader } from '@/components/top-loader';
 import {
   Eye,
   EyeOff,
@@ -302,6 +303,7 @@ export function GroupDetailClient({
   const handleToggleDeleted = (checked: boolean) => {
     const qs = new URLSearchParams();
     if (checked) qs.set('includeDeleted', 'true');
+    startTopLoader();
     router.push(
       qs.toString()
         ? `/groups/${group.id}?${qs.toString()}`

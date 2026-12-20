@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { startTopLoader } from '@/components/top-loader';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -42,6 +43,7 @@ export function LogsFilters({
       next.delete('page');
     }
     const qs = next.toString();
+    startTopLoader();
     router.push(qs ? `/logs?${qs}` : '/logs');
   };
 
@@ -103,7 +105,10 @@ export function LogsFilters({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => router.push('/logs')}
+            onClick={() => {
+              startTopLoader();
+              router.push('/logs');
+            }}
             className="text-xs text-muted-foreground"
           >
             <X className="size-3" />
