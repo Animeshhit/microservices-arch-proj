@@ -17,9 +17,9 @@ All services get their secrets and settings from one place, the config manager (
 
 | Data store | Used by | Hosted on |
 |---|---|---|
-| Neon Postgres (project `winter-water-55025970`, branch `production`) | auth-service, order-service | Neon |
+| Neon Postgres | auth-service, order-service | Neon |
 | Neon Object Storage, bucket `uploads` (private, S3-compatible) | order-service (product images) | Neon |
-| MongoDB `cluster0.j1vubzs.mongodb.net` | admin-service (config groups, logs) | MongoDB Atlas |
+| MongoDB | admin-service (config groups, logs) | MongoDB Atlas |
 
 > The `workers.dev` account subdomain is `scm-mang`. Render services can cold-start after idle time, so the first request may be slow.
 
