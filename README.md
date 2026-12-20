@@ -287,8 +287,5 @@ passwords or connection strings.
 
 ## Known gaps
 
-- `config-admin-pannel` has no production deployment.
-- JWT lives in `sessionStorage`; a compromised remote could read it, so only list trusted remotes. JWT lifetime is
-  ~1 day with no refresh endpoint.
 - Render cold starts (if the plan idles services) add latency to the first login/config call, which also delays the
   first order-service request after an idle period.
