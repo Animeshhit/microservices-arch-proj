@@ -1,6 +1,6 @@
-import type { PostgresClient } from '@app/core/db';
+import type { ProductDb } from './service.js';
 
-export async function ensureProductSchema(db: PostgresClient): Promise<void> {
+export async function ensureProductSchema(db: ProductDb): Promise<void> {
   await db.query(`
     CREATE TABLE IF NOT EXISTS products (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

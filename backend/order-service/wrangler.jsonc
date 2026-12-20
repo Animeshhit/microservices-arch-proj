@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "order-service",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2025-09-01",
+  // node:crypto/Buffer for ProductService, and sockets for pg. Fills process.env from the bindings
+  // below, which is where @app/core reads its bootstrap settings.
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "observability": { "enabled": true },
+  // Bootstrap only. DATABASE_URL, JWT_SECRET, AWS_* and STORAGE_BUCKET all come from the config
+  // manager (admin-service) through @app/core, exactly like the Node service.
+  "vars": {
+    "NODE_ENV": "production",
+    "SERVICE_NAME": "order-service"
+  }
+  // ADMIN_SERVICE_URL, AUTH_SERVICE_URL, SERVICE_EMAIL and SERVICE_PASSWORD are not committed.
+  // Fill backend/order-service/.env.cloudflare (gitignored), then upload it with:
+  //   npx wrangler secret bulk .env.cloudflare
+}

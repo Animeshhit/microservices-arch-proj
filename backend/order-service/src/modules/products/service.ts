@@ -34,9 +34,13 @@ const SORT_COLUMNS: Record<ProductSortField, string> = {
 
 const UNIQUE_VIOLATION = '23505';
 
+/** Only what ProductService needs, so both the Node (pg) and Worker (Neon HTTP) runtimes can plug in. */
+export type ProductDb = Pick<PostgresClient, 'query'>;
+export type ProductStorage = Pick<NeonStorageProvider, 'save' | 'delete' | 'url'>;
+
 export interface ProductServiceOptions {
-  db: PostgresClient;
-  storage: NeonStorageProvider;
+  db: ProductDb;
+  storage: ProductStorage;
 }
 
 function nullIfBlank(value: string | null | undefined): string | null {
@@ -49,8 +53,8 @@ function escapeLike(value: string): string {
 }
 
 export class ProductService {
-  private readonly db: PostgresClient;
-  private readonly storage: NeonStorageProvider;
+  private readonly db: ProductDb;
+  private readonly storage: ProductStorage;
 
   constructor(options: ProductServiceOptions) {
     this.db = options.db;

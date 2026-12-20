@@ -8,7 +8,9 @@
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy"
   },
   "engines": {
     "node": ">=20"
@@ -16,7 +18,9 @@
   "dependencies": {
     "@app/core": "*",
     "@fastify/multipart": "^10.1.10",
-    "fastify": "^5.12.10"
+    "fastify": "^5.12.10",
+    "hono": "^4.13.27",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
