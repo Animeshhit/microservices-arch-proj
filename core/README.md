@@ -10,7 +10,7 @@ Uses **npm workspaces** so any service under `backend/*` can import `@app/core/*
 - `@app/core/config-manager` — `createGlobalConfigManager`, `createConfigManager`, `resolveConfigManagerUrl`, `DEFAULT_GLOBAL_CONFIG_GROUP` (`"global config"`)
 - `@app/core/db` — `createPostgresPoolFromGlobalConfig`, `createPostgresPoolFromConfigManager`, `createPostgresPool` (Neon Postgres over `pg.Pool` with SSL defaults, `query`, `withTransaction`, `ping`, `close`)
 - `@app/core/errors` — `AppError`, `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `registerErrorHandler`
-- `@app/core/http` — `createServiceApp` (`/health`, optional `/ready`, error handler), `startServiceServer` (graceful shutdown)
+- `@app/core/http` — `createServiceApp` (`/health` + `/v1/health`, optional `/ready` + `/v1/ready` returning `database: connected|disconnected`, error handler), `startServiceServer` (graceful shutdown)
 - `@app/core/logger` — `createLoggerOptions`
 - `@app/core/middleware` — `createAuthMiddlewareFromGlobalConfig`, `createAuthMiddleware`, `verifyJwtToken`, `extractBearerToken`, `requireRoles` (Fastify `preHandler` hooks supporting automatic `JWT_SECRET` loading from `"global config"`, local HS256 JWT verification, remote `auth-service` `/v1/auth/verify`, optional auth, and RBAC)
 - `@app/core/upload` — `StorageProvider` interface, `validateUpload`, `LocalStorageProvider`

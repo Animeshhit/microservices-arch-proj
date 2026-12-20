@@ -1,4 +1,8 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyServerOptions,
+  type RouteHandlerMethod,
+} from 'fastify';
 import { registerErrorHandler } from '../errors/index.js';
 import { createLoggerOptions } from '../logger/index.js';
 import type { ServiceHealth } from '../types/index.js';
@@ -20,28 +24,39 @@ export function createServiceApp(options: CreateServiceAppOptions): FastifyInsta
 
   registerErrorHandler(app);
 
-  app.get('/health', async (): Promise<ServiceHealth> => {
+  // Served at both `/health` and `/v1/health` (auth-service and the admin panel probe the `/v1` paths).
+  const healthHandler = async (): Promise<ServiceHealth> => {
     return {
       status: 'ok',
       service: serviceName,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
     };
-  });
+  };
+  app.get('/health', healthHandler);
+  app.get('/v1/health', healthHandler);
 
   if (readinessCheck) {
-    app.get('/ready', async (_request, reply) => {
+    const readyHandler: RouteHandlerMethod = async (_request, reply) => {
       try {
         const ready = await readinessCheck();
         if (!ready) {
-          return reply.status(503).send({ status: 'degraded', service: serviceName });
+          return reply
+            .status(503)
+            .send({ status: 'degraded', service: serviceName, database: 'disconnected' });
         }
-        return reply.status(200).send({ status: 'ok', service: serviceName });
+        return reply
+          .status(200)
+          .send({ status: 'ok', service: serviceName, database: 'connected' });
       } catch (err) {
         app.log.error(err, 'Readiness check failed');
-        return reply.status(503).send({ status: 'degraded', service: serviceName });
+        return reply
+          .status(503)
+          .send({ status: 'degraded', service: serviceName, database: 'disconnected' });
       }
-    });
+    };
+    app.get('/ready', readyHandler);
+    app.get('/v1/ready', readyHandler);
   }
 
   return app;
