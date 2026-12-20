@@ -2,6 +2,12 @@ import type { ObjectId } from 'mongodb';
 
 export type ConfigValue = string | number | boolean | Record<string, unknown> | unknown[] | null;
 
+/** Authenticated user that performed a change (from JWT claims). */
+export interface Actor {
+  email: string;
+  name: string;
+}
+
 export type LogEntityType = 'group' | 'config';
 export type LogAction = 'create' | 'update' | 'soft_delete' | 'restore';
 
@@ -13,10 +19,13 @@ export interface ConfigGroupDoc {
   isDeleted: boolean;
   deletedAt: Date | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: Date;
   updatedAt: Date;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigEntryDoc {
@@ -30,10 +39,13 @@ export interface ConfigEntryDoc {
   isDeleted: boolean;
   deletedAt: Date | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: Date;
   updatedAt: Date;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigLogChanges {
@@ -50,6 +62,7 @@ export interface ConfigLogDoc {
   action: LogAction;
   changes: ConfigLogChanges;
   updatedBy: string | null;
+  updatedByName?: string | null;
   updatedAt: Date;
 }
 
@@ -61,10 +74,13 @@ export interface ConfigGroupResponse {
   isDeleted: boolean;
   deletedAt: string | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigEntryResponse {
@@ -79,10 +95,13 @@ export interface ConfigEntryResponse {
   isDeleted: boolean;
   deletedAt: string | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigLogResponse {
@@ -94,6 +113,7 @@ export interface ConfigLogResponse {
   action: LogAction;
   changes: ConfigLogChanges;
   updatedBy: string | null;
+  updatedByName?: string | null;
   updatedAt: string;
 }
 
@@ -173,10 +193,13 @@ export function serializeGroup(doc: ConfigGroupDoc): ConfigGroupResponse {
     isDeleted: doc.isDeleted,
     deletedAt: doc.deletedAt ? doc.deletedAt.toISOString() : null,
     deletedBy: doc.deletedBy,
+    deletedByName: doc.deletedByName ?? null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
     createdBy: doc.createdBy,
+    createdByName: doc.createdByName ?? null,
     updatedBy: doc.updatedBy,
+    updatedByName: doc.updatedByName ?? null,
   };
 }
 
@@ -196,10 +219,13 @@ export function serializeConfigEntry(doc: ConfigEntryDoc): ConfigEntryResponse {
     isDeleted: doc.isDeleted,
     deletedAt: doc.deletedAt ? doc.deletedAt.toISOString() : null,
     deletedBy: doc.deletedBy,
+    deletedByName: doc.deletedByName ?? null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
     createdBy: doc.createdBy,
+    createdByName: doc.createdByName ?? null,
     updatedBy: doc.updatedBy,
+    updatedByName: doc.updatedByName ?? null,
   };
 }
 
@@ -213,6 +239,7 @@ export function serializeConfigLog(doc: ConfigLogDoc): ConfigLogResponse {
     action: doc.action,
     changes: doc.changes,
     updatedBy: doc.updatedBy,
+    updatedByName: doc.updatedByName ?? null,
     updatedAt: doc.updatedAt.toISOString(),
   };
 }

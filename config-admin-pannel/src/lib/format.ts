@@ -75,6 +75,11 @@ export function formatDateTime(iso: string | null): string {
   }
 }
 
+/** Prefer the actor's display name, fall back to email, then an em dash. */
+export function formatActor(name?: string | null, email?: string | null): string {
+  return name?.trim() || email?.trim() || '—';
+}
+
 export function formatUptime(seconds?: number): string {
   if (seconds === undefined || !Number.isFinite(seconds)) return '—';
   const s = Math.floor(seconds);

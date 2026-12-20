@@ -17,10 +17,13 @@ export interface ConfigGroup {
   isDeleted: boolean;
   deletedAt: string | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigEntry {
@@ -35,10 +38,13 @@ export interface ConfigEntry {
   isDeleted: boolean;
   deletedAt: string | null;
   deletedBy: string | null;
+  deletedByName?: string | null;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
+  createdByName?: string | null;
   updatedBy: string | null;
+  updatedByName?: string | null;
 }
 
 export interface ConfigLogChanges {
@@ -55,6 +61,7 @@ export interface ConfigLog {
   action: LogAction;
   changes: ConfigLogChanges;
   updatedBy: string | null;
+  updatedByName?: string | null;
   updatedAt: string;
 }
 

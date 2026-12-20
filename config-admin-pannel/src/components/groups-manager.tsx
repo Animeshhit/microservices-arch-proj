@@ -50,6 +50,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { ActorLabel } from '@/components/actor-label';
 import { formatDateTime } from '@/lib/format';
 import type { ConfigGroup } from '@/lib/types';
 
@@ -249,8 +250,15 @@ export function GroupsManager({
                         {group.isDeleted ? 'Deleted' : 'Active'}
                       </Badge>
                     </TableCell>
-                    <TableCell className="py-2 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                      {formatDateTime(group.updatedAt)}
+                    <TableCell className="py-2 whitespace-nowrap">
+                      <div className="font-mono text-[11px] text-muted-foreground">
+                        {formatDateTime(group.updatedAt)}
+                      </div>
+                      {(group.updatedByName || group.updatedBy) && (
+                        <div className="max-w-[180px] text-[10px] text-muted-foreground">
+                          by <ActorLabel name={group.updatedByName} email={group.updatedBy} compact />
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="py-2 text-right">
                       <div className="inline-flex items-center gap-1">

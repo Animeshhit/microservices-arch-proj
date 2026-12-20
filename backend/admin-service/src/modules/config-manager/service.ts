@@ -1,6 +1,7 @@
 import { type Collection, type Db, type Filter, ObjectId } from 'mongodb';
 import { BadRequestError, ConflictError, NotFoundError } from '../../core/index.js';
 import {
+  type Actor,
   COLLECTIONS,
   type ConfigEntryDoc,
   type ConfigEntryResponse,
@@ -48,6 +49,29 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function updateStamp(actor: Actor | null | undefined) {
+  return {
+    updatedBy: actor?.email ?? null,
+    updatedByName: actor?.name ?? null,
+  };
+}
+
+function createStamp(actor: Actor | null) {
+  return {
+    createdBy: actor?.email ?? null,
+    createdByName: actor?.name ?? null,
+    ...updateStamp(actor),
+  };
+}
+
+function deleteStamp(actor: Actor | null) {
+  return {
+    deletedBy: actor?.email ?? null,
+    deletedByName: actor?.name ?? null,
+    ...updateStamp(actor),
+  };
+}
+
 function snapshotGroupForLog(doc: ConfigGroupDoc): Record<string, unknown> {
   return {
     name: doc.name,
@@ -89,7 +113,7 @@ export class ConfigManagerService {
     action: LogAction;
     before: Record<string, unknown> | null;
     after: Record<string, unknown> | null;
-    updatedBy?: string | null;
+    actor?: Actor | null;
     updatedAt: Date;
   }): Promise<void> {
     await this.logs.insertOne({
@@ -103,7 +127,7 @@ export class ConfigManagerService {
         before: entry.before,
         after: entry.after,
       },
-      updatedBy: entry.updatedBy ?? null,
+      ...updateStamp(entry.actor),
       updatedAt: entry.updatedAt,
     });
   }
@@ -118,7 +142,7 @@ export class ConfigManagerService {
     return group;
   }
 
-  public async createGroup(input: CreateGroupInput, actor: string | null = null): Promise<ConfigGroupResponse> {
+  public async createGroup(input: CreateGroupInput, actor: Actor | null = null): Promise<ConfigGroupResponse> {
     const name = input.name.trim();
     if (!name) {
       throw new BadRequestError('Group name is required');
@@ -140,10 +164,10 @@ export class ConfigManagerService {
       isDeleted: false,
       deletedAt: null,
       deletedBy: null,
+      deletedByName: null,
       createdAt: now,
       updatedAt: now,
-      createdBy: actor,
-      updatedBy: actor,
+      ...createStamp(actor),
     };
 
     await this.groups.insertOne(doc);
@@ -155,7 +179,7 @@ export class ConfigManagerService {
       action: 'create',
       before: null,
       after: snapshotGroupForLog(doc),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -187,7 +211,7 @@ export class ConfigManagerService {
   public async updateGroup(
     groupId: string,
     input: UpdateGroupInput,
-    actor: string | null = null
+    actor: Actor | null = null
   ): Promise<ConfigGroupResponse> {
     const current = await this.findGroupOrThrow(groupId, false);
     const updates: Partial<ConfigGroupDoc> = {};
@@ -225,7 +249,7 @@ export class ConfigManagerService {
 
     const now = new Date();
     updates.updatedAt = now;
-    updates.updatedBy = actor;
+    Object.assign(updates, updateStamp(actor));
 
     const updated = await this.groups.findOneAndUpdate(
       { _id: current._id, isDeleted: false },
@@ -245,7 +269,7 @@ export class ConfigManagerService {
       action: 'update',
       before: snapshotGroupForLog(current),
       after: snapshotGroupForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -254,7 +278,7 @@ export class ConfigManagerService {
 
   public async softDeleteGroup(
     groupId: string,
-    actor: string | null = null
+    actor: Actor | null = null
   ): Promise<{ group: ConfigGroupResponse; deletedConfigsCount: number }> {
     const current = await this.findGroupOrThrow(groupId, false);
     const now = new Date();
@@ -265,9 +289,8 @@ export class ConfigManagerService {
         $set: {
           isDeleted: true,
           deletedAt: now,
-          deletedBy: actor,
           updatedAt: now,
-          updatedBy: actor,
+          ...deleteStamp(actor),
         },
       },
       { returnDocument: 'after' }
@@ -288,9 +311,8 @@ export class ConfigManagerService {
           $set: {
             isDeleted: true,
             deletedAt: now,
-            deletedBy: actor,
             updatedAt: now,
-            updatedBy: actor,
+          ...deleteStamp(actor),
           },
         }
       );
@@ -307,7 +329,7 @@ export class ConfigManagerService {
             before: snapshotConfigForLog(cfg),
             after: snapshotConfigForLog({ ...cfg, isDeleted: true }),
           },
-          updatedBy: actor,
+          ...updateStamp(actor),
           updatedAt: now,
         }))
       );
@@ -321,7 +343,7 @@ export class ConfigManagerService {
       action: 'soft_delete',
       before: snapshotGroupForLog(current),
       after: snapshotGroupForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -331,7 +353,7 @@ export class ConfigManagerService {
     };
   }
 
-  public async restoreGroup(groupId: string, actor: string | null = null): Promise<ConfigGroupResponse> {
+  public async restoreGroup(groupId: string, actor: Actor | null = null): Promise<ConfigGroupResponse> {
     const _id = parseObjectId(groupId, 'groupId');
     const current = await this.groups.findOne({ _id, isDeleted: true });
     if (!current) {
@@ -357,8 +379,9 @@ export class ConfigManagerService {
           isDeleted: false,
           deletedAt: null,
           deletedBy: null,
+          deletedByName: null,
           updatedAt: now,
-          updatedBy: actor,
+          ...updateStamp(actor),
         },
       },
       { returnDocument: 'after' }
@@ -376,7 +399,7 @@ export class ConfigManagerService {
       action: 'restore',
       before: snapshotGroupForLog(current),
       after: snapshotGroupForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -386,7 +409,7 @@ export class ConfigManagerService {
   public async createConfig(
     groupId: string,
     input: CreateConfigInput,
-    actor: string | null = null
+    actor: Actor | null = null
   ): Promise<ConfigEntryResponse> {
     const group = await this.findGroupOrThrow(groupId, false);
     const key = input.key.trim();
@@ -415,10 +438,10 @@ export class ConfigManagerService {
       isDeleted: false,
       deletedAt: null,
       deletedBy: null,
+      deletedByName: null,
       createdAt: now,
       updatedAt: now,
-      createdBy: actor,
-      updatedBy: actor,
+      ...createStamp(actor),
     };
 
     await this.configs.insertOne(doc);
@@ -430,7 +453,7 @@ export class ConfigManagerService {
       action: 'create',
       before: null,
       after: snapshotConfigForLog(doc),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -498,7 +521,7 @@ export class ConfigManagerService {
     groupId: string,
     configId: string,
     input: UpdateConfigInput,
-    actor: string | null = null
+    actor: Actor | null = null
   ): Promise<ConfigEntryResponse> {
     const group = await this.findGroupOrThrow(groupId, false);
     const _id = parseObjectId(configId, 'configId');
@@ -548,7 +571,7 @@ export class ConfigManagerService {
 
     const now = new Date();
     updates.updatedAt = now;
-    updates.updatedBy = actor;
+    Object.assign(updates, updateStamp(actor));
 
     const updated = await this.configs.findOneAndUpdate(
       { _id: current._id, groupId: group._id, isDeleted: false },
@@ -568,7 +591,7 @@ export class ConfigManagerService {
       action: 'update',
       before: snapshotConfigForLog(current),
       after: snapshotConfigForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
@@ -578,7 +601,7 @@ export class ConfigManagerService {
   public async softDeleteConfig(
     groupId: string,
     configId: string,
-    actor: string | null = null
+    actor: Actor | null = null
   ): Promise<ConfigEntryResponse> {
     const group = await this.findGroupOrThrow(groupId, false);
     const _id = parseObjectId(configId, 'configId');
@@ -595,9 +618,8 @@ export class ConfigManagerService {
         $set: {
           isDeleted: true,
           deletedAt: now,
-          deletedBy: actor,
           updatedAt: now,
-          updatedBy: actor,
+          ...deleteStamp(actor),
         },
       },
       { returnDocument: 'after' }
@@ -615,14 +637,14 @@ export class ConfigManagerService {
       action: 'soft_delete',
       before: snapshotConfigForLog(current),
       after: snapshotConfigForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 
     return serializeConfigEntry(updated);
   }
 
-  public async restoreConfig(groupId: string, configId: string, actor: string | null = null): Promise<ConfigEntryResponse> {
+  public async restoreConfig(groupId: string, configId: string, actor: Actor | null = null): Promise<ConfigEntryResponse> {
     const group = await this.findGroupOrThrow(groupId, false);
     const _id = parseObjectId(configId, 'configId');
 
@@ -651,8 +673,9 @@ export class ConfigManagerService {
           isDeleted: false,
           deletedAt: null,
           deletedBy: null,
+          deletedByName: null,
           updatedAt: now,
-          updatedBy: actor,
+          ...updateStamp(actor),
         },
       },
       { returnDocument: 'after' }
@@ -670,7 +693,7 @@ export class ConfigManagerService {
       action: 'restore',
       before: snapshotConfigForLog(current),
       after: snapshotConfigForLog(updated),
-      updatedBy: actor,
+      actor,
       updatedAt: now,
     });
 

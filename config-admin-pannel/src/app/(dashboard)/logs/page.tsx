@@ -69,7 +69,7 @@ export default async function LogsPage({
           Audit Logs
         </h1>
         <p className="text-xs text-muted-foreground">
-          Immutable change snapshots across all groups and keys. Actor field stays empty until auth is wired.
+          Immutable change snapshots across all groups and keys, with the user who made each change.
         </p>
       </div>
 

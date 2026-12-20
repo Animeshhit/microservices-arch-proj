@@ -1,7 +1,8 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AdminAuthMiddleware } from '../../core/index.js';
 import type { ConfigManagerService } from './service.js';
 import type {
+  Actor,
   CreateConfigInput,
   CreateGroupInput,
   ListConfigsQuery,
@@ -44,6 +45,10 @@ const logsQuerySchema = {
   },
 };
 
+function actorOf(request: FastifyRequest): Actor | null {
+  return request.user ? { email: request.user.email, name: request.user.name } : null;
+}
+
 export function registerConfigManagerRoutes(
   app: FastifyInstance,
   service: ConfigManagerService,
@@ -72,7 +77,7 @@ export function registerConfigManagerRoutes(
       },
     },
     async (request, reply) => {
-      const group = await service.createGroup(request.body, request.user?.email ?? null);
+      const group = await service.createGroup(request.body, actorOf(request));
       return reply.status(201).send({ success: true, data: group });
     }
   );
@@ -141,7 +146,7 @@ export function registerConfigManagerRoutes(
       const group = await service.updateGroup(
         request.params.groupId,
         request.body,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: group };
     }
@@ -158,7 +163,7 @@ export function registerConfigManagerRoutes(
     async (request) => {
       const result = await service.softDeleteGroup(
         request.params.groupId,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: result };
     }
@@ -175,7 +180,7 @@ export function registerConfigManagerRoutes(
     async (request) => {
       const group = await service.restoreGroup(
         request.params.groupId,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: group };
     }
@@ -207,7 +212,7 @@ export function registerConfigManagerRoutes(
       const entry = await service.createConfig(
         request.params.groupId,
         request.body,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return reply.status(201).send({ success: true, data: entry });
     }
@@ -302,7 +307,7 @@ export function registerConfigManagerRoutes(
         request.params.groupId,
         request.params.configId,
         request.body,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: entry };
     }
@@ -320,7 +325,7 @@ export function registerConfigManagerRoutes(
       const entry = await service.softDeleteConfig(
         request.params.groupId,
         request.params.configId,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: entry };
     }
@@ -338,7 +343,7 @@ export function registerConfigManagerRoutes(
       const entry = await service.restoreConfig(
         request.params.groupId,
         request.params.configId,
-        request.user?.email ?? null
+        actorOf(request)
       );
       return { success: true, data: entry };
     }

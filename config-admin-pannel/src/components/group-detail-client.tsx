@@ -20,6 +20,7 @@ import {
   softDeleteConfigAction,
   updateConfigAction,
 } from '@/app/actions';
+import { ActorLabel } from '@/components/actor-label';
 import { CopyButton } from '@/components/copy-button';
 import { LogsTable } from '@/components/logs-table';
 import {
@@ -452,8 +453,16 @@ export function GroupDetailClient({
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="py-2 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                          {formatDateTime(entry.updatedAt)}
+                        <TableCell className="py-2 whitespace-nowrap">
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {formatDateTime(entry.updatedAt)}
+                          </div>
+                          {(entry.updatedByName || entry.updatedBy) && (
+                            <div className="max-w-[180px] text-[10px] text-muted-foreground">
+                              by{' '}
+                              <ActorLabel name={entry.updatedByName} email={entry.updatedBy} compact />
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="py-2 text-right">
                           <div className="inline-flex items-center gap-0.5">

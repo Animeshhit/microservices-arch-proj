@@ -20,7 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatDateTime } from '@/lib/format';
+import { ActorLabel } from '@/components/actor-label';
+import { formatActor, formatDateTime } from '@/lib/format';
 import type { ConfigLog, LogAction } from '@/lib/types';
 
 const ACTION_LABELS: Record<LogAction, string> = {
@@ -115,8 +116,8 @@ export function LogsTable({
                     </Link>
                   </TableCell>
                 )}
-                <TableCell className="py-2 font-mono text-[11px] text-muted-foreground">
-                  {log.updatedBy || '—'}
+                <TableCell className="max-w-[220px] py-2">
+                  <ActorLabel name={log.updatedByName} email={log.updatedBy} />
                 </TableCell>
                 <TableCell className="py-2 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
                   {formatDateTime(log.updatedAt)}
@@ -154,7 +155,7 @@ export function LogsTable({
             </DialogTitle>
             <DialogDescription className="font-mono text-[11px]">
               {selected
-                ? `${selected.entityType}${selected.configKey ? ` · ${selected.configKey}` : ''} · ${formatDateTime(selected.updatedAt)} · actor: ${selected.updatedBy || 'empty'}`
+                ? `${selected.entityType}${selected.configKey ? ` · ${selected.configKey}` : ''} · ${formatDateTime(selected.updatedAt)} · actor: ${formatActor(selected.updatedByName, selected.updatedBy)}${selected.updatedByName && selected.updatedBy ? ` <${selected.updatedBy}>` : ''}`
                 : ''}
             </DialogDescription>
           </DialogHeader>
