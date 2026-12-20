@@ -5,14 +5,14 @@
   "type": "module",
   "workspaces": [
     "core",
-    "backend/*"
+    "backend/order-service"
   ],
   "scripts": {
     "build:core": "npm run build -w @app/core",
-    "build": "npm run build -w @app/core && npm run build -w order-service && npm run build -w admin-service",
-    "typecheck": "npm run build -w @app/core && npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @app/core && npm run build -w order-service && npm --prefix backend/admin-service run build",
+    "typecheck": "npm run build -w @app/core && npm run typecheck --workspaces --if-present && npm --prefix backend/admin-service run typecheck",
     "dev:order": "npm run build -w @app/core && npm run dev -w order-service",
-    "dev:admin": "npm run build -w @app/core && npm run dev -w admin-service"
+    "dev:admin": "npm --prefix backend/admin-service run dev"
   },
   "engines": {
     "node": ">=20"

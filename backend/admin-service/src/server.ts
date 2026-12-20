@@ -1,30 +1,55 @@
-import { loadBaseServiceConfig } from '@app/core/config';
-import { createPostgresPool } from '@app/core/db';
-import { startServiceServer } from '@app/core/http';
+import { connectMongo, loadConfig } from './core/index.js';
 import { buildApp } from './app.js';
 
-const config = loadBaseServiceConfig({
-  serviceName: 'admin-service',
-  port: 3002,
-});
+async function main(): Promise<void> {
+  const config = loadConfig();
 
-const db = config.databaseUrl
-  ? createPostgresPool({
-      connectionString: config.databaseUrl,
-      applicationName: config.serviceName,
-    })
-  : undefined;
+  const mongo = await connectMongo({
+    uri: config.mongoUri,
+    dbName: config.mongoDbName,
+  });
 
-const app = buildApp({
-  serviceName: config.serviceName,
-  logLevel: config.logLevel,
-  readinessCheck: db ? () => db.ping() : undefined,
-});
+  const app = buildApp({
+    serviceName: config.serviceName,
+    logLevel: config.logLevel,
+    readinessCheck: () => mongo.ping(),
+  });
 
-await startServiceServer({
-  app,
-  serviceName: config.serviceName,
-  port: config.port,
-  host: config.host,
-  onShutdown: db ? () => db.close() : undefined,
+  app.log.info('Connected to MongoDB');
+
+  let shuttingDown = false;
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    app.log.info({ signal }, `Shutting down ${config.serviceName}`);
+    try {
+      await app.close();
+      await mongo.close();
+      process.exit(0);
+    } catch (err) {
+      app.log.error(err, `Error during ${config.serviceName} shutdown`);
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+
+  try {
+    await app.listen({ port: config.port, host: config.host });
+  } catch (err) {
+    app.log.error(err, `Failed to start ${config.serviceName}`);
+    await mongo.close().catch(() => undefined);
+    process.exit(1);
+  }
+}
+
+main().catch((err: unknown) => {
+  console.error('admin-service failed to start (MongoDB connection required):', err);
+  process.exit(1);
 });

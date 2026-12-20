@@ -1,26 +1,60 @@
-import { createServiceApp } from '@app/core/http';
-import type { FastifyInstance, FastifyServerOptions } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { createLoggerOptions, registerErrorHandlers } from './core/index.js';
 
 export interface BuildAppOptions {
   serviceName?: string;
   logLevel?: string;
   fastifyOptions?: FastifyServerOptions;
-  readinessCheck?: () => Promise<boolean>;
+  readinessCheck: () => Promise<boolean>;
 }
 
-export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
+export function buildApp(options: BuildAppOptions): FastifyInstance {
   const {
     serviceName = 'admin-service',
-    logLevel,
-    fastifyOptions,
+    logLevel = 'info',
+    fastifyOptions = {},
     readinessCheck,
   } = options;
 
-  const app = createServiceApp({
-    serviceName,
-    logLevel,
-    fastifyOptions,
-    readinessCheck,
+  const app = Fastify({
+    logger: createLoggerOptions(serviceName, logLevel),
+    ...fastifyOptions,
+  });
+
+  registerErrorHandlers(app);
+
+  app.get('/v1/health', async () => {
+    return {
+      status: 'ok',
+      service: serviceName,
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+    };
+  });
+
+  app.get('/v1/ready', async (_request, reply) => {
+    try {
+      const ready = await readinessCheck();
+      if (!ready) {
+        return reply.status(503).send({
+          status: 'degraded',
+          service: serviceName,
+          database: 'disconnected',
+        });
+      }
+      return reply.status(200).send({
+        status: 'ok',
+        service: serviceName,
+        database: 'connected',
+      });
+    } catch (err) {
+      app.log.error(err, 'MongoDB readiness check failed');
+      return reply.status(503).send({
+        status: 'degraded',
+        service: serviceName,
+        database: 'disconnected',
+      });
+    }
   });
 
   // Register admin-service routes here
