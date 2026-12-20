@@ -9,9 +9,10 @@
   ],
   "scripts": {
     "build:core": "npm run build -w @app/core",
-    "build": "npm run build -w @app/core && npm run build -w order-service",
+    "build": "npm run build -w @app/core && npm run build -w order-service && npm run build -w admin-service",
     "typecheck": "npm run build -w @app/core && npm run typecheck --workspaces --if-present",
-    "dev:order": "npm run build -w @app/core && npm run dev -w order-service"
+    "dev:order": "npm run build -w @app/core && npm run dev -w order-service",
+    "dev:admin": "npm run build -w @app/core && npm run dev -w admin-service"
   },
   "engines": {
     "node": ">=20"
