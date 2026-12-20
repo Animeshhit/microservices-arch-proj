@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shell-frontend",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-09-01",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // Client-side routes (react-router) fall back to index.html.
+    "not_found_handling": "single-page-application",
+    // /api/* goes through the Worker (proxy); everything else is served straight from assets.
+    "run_worker_first": ["/api/*"]
+  },
+  // order-service is another Worker, so it is called through a binding (not its workers.dev URL).
+  "services": [{ "binding": "ORDER_SERVICE", "service": "order-service" }]
+  // ADMIN_SERVICE_URL and AUTH_SERVICE_URL are not committed. Fill frontend/shell-frontend/.env.cloudflare
+  // (gitignored), then upload with: npx wrangler secret bulk .env.cloudflare
+}

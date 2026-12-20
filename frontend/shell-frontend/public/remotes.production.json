@@ -1,0 +1,7 @@
+[
+  {
+    "name": "order",
+    "label": "Orders",
+    "entry": "https://order-react.scm-mang.workers.dev/remoteEntry.js"
+  }
+]

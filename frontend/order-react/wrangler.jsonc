@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "order-react",
+  "compatibility_date": "2025-09-01",
+  // Static assets only: no Worker script. dist/_headers adds the CORS header the shell needs.
+  "assets": { "directory": "./dist" }
+}

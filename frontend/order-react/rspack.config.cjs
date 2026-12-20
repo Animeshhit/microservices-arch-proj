@@ -40,6 +40,10 @@ module.exports = {
       dts: false,
     }),
     new rspack.HtmlRspackPlugin({ template: './public/index.html' }),
+    // Ships public/_headers (CORS for the shell) with the build.
+    new rspack.CopyRspackPlugin({
+      patterns: [{ from: 'public', globOptions: { ignore: ['**/index.html'] } }],
+    }),
   ],
   devServer: {
     port: PORT,
