@@ -1,31 +1,30 @@
+import { loadBaseServiceConfig } from '@app/core/config';
+import { createPostgresPool } from '@app/core/db';
+import { startServiceServer } from '@app/core/http';
 import { buildApp } from './app.js';
 
-const PORT = Number(process.env.PORT) || 3001;
-const HOST = process.env.HOST ?? '0.0.0.0';
-
-const app = buildApp();
-
-const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-  app.log.info({ signal }, 'Shutting down order-service');
-  try {
-    await app.close();
-    process.exit(0);
-  } catch (err) {
-    app.log.error(err, 'Error during shutdown');
-    process.exit(1);
-  }
-};
-
-process.on('SIGINT', () => {
-  void shutdown('SIGINT');
-});
-process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
+const config = loadBaseServiceConfig({
+  serviceName: 'order-service',
+  port: 3001,
 });
 
-try {
-  await app.listen({ port: PORT, host: HOST });
-} catch (err) {
-  app.log.error(err);
-  process.exit(1);
-}
+const db = config.databaseUrl
+  ? createPostgresPool({
+      connectionString: config.databaseUrl,
+      applicationName: config.serviceName,
+    })
+  : undefined;
+
+const app = buildApp({
+  serviceName: config.serviceName,
+  logLevel: config.logLevel,
+  readinessCheck: db ? () => db.ping() : undefined,
+});
+
+await startServiceServer({
+  app,
+  serviceName: config.serviceName,
+  port: config.port,
+  host: config.host,
+  onShutdown: db ? () => db.close() : undefined,
+});

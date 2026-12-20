@@ -1,7 +1,7 @@
 {
   "name": "order-service",
   "version": "1.0.0",
-  "description": "Order microservice built with Node.js and Fastify",
+  "description": "Order microservice built with Node.js, TypeScript, and Fastify",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -14,11 +14,12 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@app/core": "*",
     "fastify": "^5.12.10"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
+    "@types/node": "^22.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.0"
   }
 }

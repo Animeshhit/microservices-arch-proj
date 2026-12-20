@@ -1,0 +1,19 @@
+{
+  "name": "microservices-arch-proj",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "core",
+    "backend/*"
+  ],
+  "scripts": {
+    "build:core": "npm run build -w @app/core",
+    "build": "npm run build -w @app/core && npm run build -w order-service",
+    "typecheck": "npm run build -w @app/core && npm run typecheck --workspaces --if-present",
+    "dev:order": "npm run build -w @app/core && npm run dev -w order-service"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
