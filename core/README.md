@@ -28,17 +28,30 @@ Uses **npm workspaces** so any service under `backend/*` can import `@app/core/*
 3. When `NODE_ENV=production`: `CONFIG_MANAGER_PROD_URL` or `ADMIN_SERVICE_URL` (throws if unset)
 4. Otherwise (dev/test): `CONFIG_MANAGER_DEV_URL`, `ADMIN_SERVICE_URL`, or `http://127.0.0.1:3002`
 
+## Service-Account Login Flow
+
+Every backend microservice (except `auth-service`, which bootstraps from its own `.env` to avoid a circular dependency) logs in to `auth-service` (`POST /v1/auth/login`) using `SERVICE_EMAIL` and `SERVICE_PASSWORD` (or `CONFIG_MANAGER_EMAIL` / `CONFIG_MANAGER_PASSWORD`), receives a JWT, and sends `Authorization: Bearer <jwt>` to `admin-service`. On a `401` (expired token), `@app/core/config-manager` re-logs in once automatically and retries.
+
+Because `admin-service` restricts writes to `admin@admin.com`, regular service users automatically get **read-only** config access (`200` on `GET`, `403` on writes).
+
 ## Usage in a Backend Service
 
 ```ts
-import { createConfigManager } from '@app/core/config-manager';
+import { createConfigManager, createGlobalConfigManager } from '@app/core/config-manager';
 import { createPostgresPoolFromGlobalConfig } from '@app/core/db';
 
-// Loads shared DATABASE_URL directly from the "global config" group
-const db = await createPostgresPoolFromGlobalConfig();
+// Logs in once using SERVICE_EMAIL / SERVICE_PASSWORD and fetches "global config"
+const globalConfig = createGlobalConfigManager();
+await globalConfig.load();
 
-// Loads service-specific keys from the "order-service" group
-const serviceConfig = createConfigManager({ group: 'order-service' });
+// Loads shared DATABASE_URL directly from "global config"
+const db = await createPostgresPoolFromGlobalConfig({ configManager: globalConfig });
+
+// Reuses the same JWT to load service-specific keys from "order-service"
+const serviceConfig = createConfigManager({
+  group: 'order-service',
+  token: globalConfig.getToken() ?? undefined,
+});
 await serviceConfig.load();
 const port = serviceConfig.getNumber('PORT', 3001);
 ```

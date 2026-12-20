@@ -9,12 +9,17 @@ import { buildApp } from './app.js';
 
 const serviceName = getEnv('SERVICE_NAME', 'order-service') ?? 'order-service';
 
-// Shared infra config ("global config" group) holds DB URL and other cross-service keys.
+// Logs in to auth-service using SERVICE_EMAIL / SERVICE_PASSWORD to obtain a JWT,
+// then fetches "global config" from admin-service using that JWT.
 const globalConfig = createGlobalConfigManager();
-// Service-level config ("order-service" group) holds keys specific to this service.
-const serviceConfig = createConfigManager({ group: serviceName });
+await globalConfig.load();
 
-await Promise.all([globalConfig.load(), serviceConfig.load()]);
+// Reuse the same JWT (while keeping SERVICE_EMAIL/SERVICE_PASSWORD for 401 re-login on refresh).
+const serviceConfig = createConfigManager({
+  group: serviceName,
+  token: globalConfig.getToken() ?? undefined,
+});
+await serviceConfig.load();
 
 const port = serviceConfig.getNumber('PORT', Number(process.env.PORT) || 3001) ?? 3001;
 const host = serviceConfig.getString('HOST', process.env.HOST ?? '0.0.0.0') ?? '0.0.0.0';

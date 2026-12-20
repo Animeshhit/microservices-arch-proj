@@ -45,6 +45,21 @@ export interface ConfigManagerOptions {
    */
   token?: string;
   /**
+   * Optional auth-service URL for automatic service-account login (POST /v1/auth/login).
+   * Falls back to AUTH_SERVICE_URL / AUTH_SERVICE_PROD_URL / AUTH_SERVICE_DEV_URL (http://127.0.0.1:3003 in dev).
+   */
+  authServiceUrl?: string;
+  /**
+   * Service-account email for logging in to auth-service to obtain a JWT
+   * (falls back to CONFIG_MANAGER_EMAIL or SERVICE_EMAIL).
+   */
+  email?: string;
+  /**
+   * Service-account password for logging in to auth-service to obtain a JWT
+   * (falls back to CONFIG_MANAGER_PASSWORD or SERVICE_PASSWORD).
+   */
+  password?: string;
+  /**
    * Additional HTTP headers sent with every config manager request.
    */
   headers?: Record<string, string>;
@@ -64,6 +79,7 @@ export interface ConfigManagerClient {
   isLoaded(): boolean;
   load(options?: ConfigManagerLoadOptions): Promise<Record<string, ConfigValue>>;
   refresh(): Promise<Record<string, ConfigValue>>;
+  getToken(): string | null;
   getGroup(): RemoteConfigGroup | null;
   getAll(): Record<string, ConfigValue>;
   get<T extends ConfigValue = ConfigValue>(key: string, fallback?: T): T | undefined;
@@ -131,6 +147,29 @@ export function resolveConfigManagerUrl(explicitUrl?: string): string {
   return stripTrailingSlash(devUrl || 'http://127.0.0.1:3002');
 }
 
+export function resolveAuthServiceUrl(explicitUrl?: string): string {
+  if (explicitUrl?.trim()) {
+    return stripTrailingSlash(explicitUrl);
+  }
+  if (process.env.AUTH_SERVICE_URL?.trim()) {
+    return stripTrailingSlash(process.env.AUTH_SERVICE_URL);
+  }
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd) {
+    const prodUrl = process.env.AUTH_SERVICE_PROD_URL?.trim();
+    if (!prodUrl) {
+      throw new Error(
+        'Missing auth-service URL in production. Set AUTH_SERVICE_URL (or AUTH_SERVICE_PROD_URL).'
+      );
+    }
+    return stripTrailingSlash(prodUrl);
+  }
+
+  const devUrl = process.env.AUTH_SERVICE_DEV_URL?.trim();
+  return stripTrailingSlash(devUrl || 'http://127.0.0.1:3003');
+}
+
 export const DEFAULT_GLOBAL_CONFIG_GROUP = 'global config';
 
 export function resolveGlobalConfigGroup(explicitGroup?: string): string {
@@ -162,15 +201,65 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
   const timeoutMs = options.timeoutMs ?? 5_000;
   const cacheTtlMs = options.cacheTtlMs ?? 0;
   const apiKey = options.apiKey ?? process.env.CONFIG_MANAGER_API_KEY;
-  const bearerToken = options.token ?? process.env.CONFIG_MANAGER_TOKEN;
+  const email = (
+    options.email ??
+    process.env.CONFIG_MANAGER_EMAIL ??
+    process.env.SERVICE_EMAIL
+  )?.trim();
+  const password =
+    options.password ??
+    process.env.CONFIG_MANAGER_PASSWORD ??
+    process.env.SERVICE_PASSWORD;
+  const hasCredentials = Boolean(email && password);
   const baseHeaders = options.headers ?? {};
 
+  let activeToken: string | null = (options.token ?? process.env.CONFIG_MANAGER_TOKEN)?.trim() || null;
   let loaded = false;
   let loadedAt = 0;
   let currentGroup: RemoteConfigGroup | null = null;
   let values: Record<string, ConfigValue> = {};
 
-  async function requestJson<T>(path: string): Promise<T> {
+  async function loginForToken(): Promise<string> {
+    if (!email || !password) {
+      throw new Error(
+        `Missing service credentials for config manager group "${groupName}". Set SERVICE_EMAIL and SERVICE_PASSWORD (or CONFIG_MANAGER_EMAIL / CONFIG_MANAGER_PASSWORD).`
+      );
+    }
+    const authUrl = `${resolveAuthServiceUrl(options.authServiceUrl)}/v1/auth/login`;
+    let response: Response;
+    try {
+      response = await fetch(authUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to reach auth-service at ${authUrl}: ${reason}`);
+    }
+
+    const payload = (await response.json().catch(() => null)) as ApiEnvelope<{
+      token?: string;
+    }> | null;
+
+    if (!response.ok || !payload?.success || !payload.data?.token) {
+      const msg = payload?.error?.message ?? `HTTP ${response.status}`;
+      throw new Error(`Service login failed for "${email}": ${msg}`);
+    }
+
+    activeToken = payload.data.token;
+    return activeToken;
+  }
+
+  async function requestJson<T>(path: string, retried = false): Promise<T> {
+    if (!activeToken && hasCredentials) {
+      await loginForToken();
+    }
+
     const url = `${baseUrl}${path}`;
     const headers: Record<string, string> = {
       accept: 'application/json',
@@ -179,8 +268,8 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
     if (apiKey?.trim()) {
       headers['x-api-key'] = apiKey.trim();
     }
-    if (bearerToken?.trim()) {
-      headers.authorization = `Bearer ${bearerToken.trim()}`;
+    if (activeToken) {
+      headers.authorization = `Bearer ${activeToken}`;
     }
 
     let response: Response;
@@ -193,6 +282,12 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       throw new Error(`Failed to reach config manager at ${url}: ${reason}`);
+    }
+
+    // If token expired and service credentials are available, re-login once and retry.
+    if (response.status === 401 && hasCredentials && !retried) {
+      await loginForToken();
+      return requestJson<T>(path, true);
     }
 
     const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
@@ -274,6 +369,10 @@ export function createConfigManager(options: ConfigManagerOptions): ConfigManage
 
     async refresh(): Promise<Record<string, ConfigValue>> {
       return load({ force: true });
+    },
+
+    getToken(): string | null {
+      return activeToken;
     },
 
     getGroup(): RemoteConfigGroup | null {
