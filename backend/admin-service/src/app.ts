@@ -1,11 +1,16 @@
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { createLoggerOptions, registerErrorHandlers } from './core/index.js';
+import {
+  type ConfigManagerService,
+  registerConfigManagerRoutes,
+} from './modules/config-manager/index.js';
 
 export interface BuildAppOptions {
   serviceName?: string;
   logLevel?: string;
   fastifyOptions?: FastifyServerOptions;
   readinessCheck: () => Promise<boolean>;
+  configManagerService?: ConfigManagerService;
 }
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
@@ -14,6 +19,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     logLevel = 'info',
     fastifyOptions = {},
     readinessCheck,
+    configManagerService,
   } = options;
 
   const app = Fastify({
@@ -57,7 +63,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     }
   });
 
-  // Register admin-service routes here
+  if (configManagerService) {
+    registerConfigManagerRoutes(app, configManagerService);
+  }
 
   return app;
 }

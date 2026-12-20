@@ -1,4 +1,8 @@
 import { connectMongo, loadConfig } from './core/index.js';
+import {
+  ConfigManagerService,
+  ensureConfigManagerIndexes,
+} from './modules/config-manager/index.js';
 import { buildApp } from './app.js';
 
 async function main(): Promise<void> {
@@ -9,13 +13,17 @@ async function main(): Promise<void> {
     dbName: config.mongoDbName,
   });
 
+  await ensureConfigManagerIndexes(mongo.db);
+  const configManagerService = new ConfigManagerService(mongo.db);
+
   const app = buildApp({
     serviceName: config.serviceName,
     logLevel: config.logLevel,
     readinessCheck: () => mongo.ping(),
+    configManagerService,
   });
 
-  app.log.info('Connected to MongoDB');
+  app.log.info('Connected to MongoDB and ensured config-manager indexes');
 
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
