@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-interactive: var(--interactive);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+ * Palette: olive green (primary) + blackish gray (surfaces/text).
+ * Light blue (--interactive / --ring / --secondary) is reserved for small
+ * interactions only: focus rings, active-nav marker, hover accents, tag badges.
+ */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.97 0.004 120);
+  --foreground: oklch(0.2 0.006 120);
+  --card: oklch(0.995 0.002 120);
+  --card-foreground: oklch(0.2 0.006 120);
+  --popover: oklch(0.995 0.002 120);
+  --popover-foreground: oklch(0.2 0.006 120);
+  --primary: oklch(0.5 0.09 125);
+  --primary-foreground: oklch(0.985 0.008 110);
+  --secondary: oklch(0.93 0.035 235);
+  --secondary-foreground: oklch(0.34 0.07 245);
+  --accent: oklch(0.94 0.005 120);
+  --accent-foreground: oklch(0.2 0.006 120);
+  --muted: oklch(0.955 0.004 120);
+  --muted-foreground: oklch(0.5 0.008 120);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.9 0.005 120);
+  --input: oklch(0.9 0.005 120);
+  --interactive: oklch(0.72 0.11 235);
+  --ring: oklch(0.72 0.11 235);
+}
+
+.dark {
+  --background: oklch(0.17 0.004 120);
+  --foreground: oklch(0.95 0.005 110);
+  --card: oklch(0.21 0.005 120);
+  --card-foreground: oklch(0.95 0.005 110);
+  --popover: oklch(0.21 0.005 120);
+  --popover-foreground: oklch(0.95 0.005 110);
+  --primary: oklch(0.7 0.115 125);
+  --primary-foreground: oklch(0.18 0.03 125);
+  --secondary: oklch(0.3 0.03 240);
+  --secondary-foreground: oklch(0.86 0.07 235);
+  --accent: oklch(0.26 0.006 120);
+  --accent-foreground: oklch(0.95 0.005 110);
+  --muted: oklch(0.25 0.005 120);
+  --muted-foreground: oklch(0.7 0.01 115);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --interactive: oklch(0.8 0.1 235);
+  --ring: oklch(0.8 0.1 235);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+/* Very light gloss + shadow. Kept subtle on purpose. */
+@layer components {
+  /* glossy highlight on solid olive surfaces (buttons, logo tile) */
+  .gloss {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 60%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.28),
+      0 1px 2px rgb(0 0 0 / 0.2);
+  }
+  /* raised card / bar surface */
+  .surface {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.6),
+      0 1px 2px rgb(0 0 0 / 0.04),
+      0 6px 16px -8px rgb(0 0 0 / 0.1);
+  }
+  .dark .surface {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.05),
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 8px 20px -10px rgb(0 0 0 / 0.6);
+  }
+  /* faint glass sheen for the top bar */
+  .sheen {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0));
+  }
+  .dark .sheen {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.04), rgb(255 255 255 / 0));
+  }
+}

@@ -1,0 +1,7 @@
+[
+  {
+    "name": "order",
+    "label": "Orders",
+    "entry": "http://localhost:4001/remoteEntry.js"
+  }
+]

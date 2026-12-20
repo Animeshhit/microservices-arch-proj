@@ -1,0 +1,27 @@
+{
+  "name": "order-react",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Order micro-frontend (remote) loaded by shell-frontend",
+  "scripts": {
+    "dev": "rspack serve",
+    "build": "rspack build",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@module-federation/enhanced": "^2.9.7",
+    "@rspack/cli": "^2.3.7",
+    "@rspack/core": "^2.3.7",
+    "@rspack/dev-server": "^2.2.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}

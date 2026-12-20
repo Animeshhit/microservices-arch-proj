@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { adminFetch, AdminApiError, authFetch } from '@/lib/api';
+import { adminFetch, AdminApiError, authFetch, fetchConfigs } from '@/lib/api';
 import {
   clearAuthCookie,
   getAuthServiceUrl,
@@ -386,3 +386,67 @@ export async function updateServiceStatusAction(
   }
 }
 
+
+export interface BulkConfigItem {
+  key: string;
+  value: ConfigValue;
+  isSecret: boolean;
+}
+
+export interface BulkConfigResult {
+  created: string[];
+  updated: string[];
+  failed: { key: string; error: string }[];
+}
+
+/**
+ * Paste-to-add: creates each key in the group, or updates it when it already exists
+ * (restoring it first if it was soft-deleted). One failing key does not stop the rest.
+ */
+export async function bulkUpsertConfigsAction(
+  groupId: string,
+  items: BulkConfigItem[]
+): Promise<ActionResult<BulkConfigResult>> {
+  if (items.length === 0) return { ok: false, error: 'Nothing to add' };
+  if (items.length > 200) return { ok: false, error: 'Too many keys at once (max 200)' };
+
+  const result: BulkConfigResult = { created: [], updated: [], failed: [] };
+  const base = `/v1/groups/${encodeURIComponent(groupId)}/configs`;
+
+  try {
+    const existing = new Map(
+      (await fetchConfigs(groupId, { includeDeleted: true })).map((e) => [e.key, e])
+    );
+
+    for (const item of items) {
+      const key = item.key.trim();
+      try {
+        const current = existing.get(key);
+        if (!current) {
+          await adminFetch<ConfigEntry>(base, {
+            method: 'POST',
+            body: JSON.stringify({ key, value: item.value, isSecret: item.isSecret }),
+          });
+          result.created.push(key);
+          continue;
+        }
+        const entryUrl = `${base}/${encodeURIComponent(current.id)}`;
+        if (current.isDeleted) {
+          await adminFetch<ConfigEntry>(`${entryUrl}/restore`, { method: 'POST' });
+        }
+        await adminFetch<ConfigEntry>(entryUrl, {
+          method: 'PATCH',
+          body: JSON.stringify({ value: item.value, isSecret: item.isSecret }),
+        });
+        result.updated.push(key);
+      } catch (err) {
+        result.failed.push({ key, error: toErrorMessage(err) });
+      }
+    }
+
+    revalidateAll(groupId);
+    return { ok: true, data: result };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) };
+  }
+}

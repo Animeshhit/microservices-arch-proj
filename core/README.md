@@ -14,6 +14,7 @@ Uses **npm workspaces** so any service under `backend/*` can import `@app/core/*
 - `@app/core/logger` — `createLoggerOptions`
 - `@app/core/middleware` — `createAuthMiddlewareFromGlobalConfig`, `createAuthMiddleware`, `verifyJwtToken`, `extractBearerToken`, `requireRoles` (Fastify `preHandler` hooks supporting automatic `JWT_SECRET` loading from `"global config"`, local HS256 JWT verification, remote `auth-service` `/v1/auth/verify`, optional auth, and RBAC)
 - `@app/core/upload` — `StorageProvider` interface, `validateUpload`, `LocalStorageProvider`
+- `@app/core/storage` — `createNeonStorage`, `createNeonStorageFromGlobalConfig`, `NeonStorageProvider` (Neon Object Storage / S3-compatible, implements `StorageProvider`; private buckets with presigned read URLs, so persist only the object `key`)
 - `@app/core/types` — `ApiResponse`, `ApiErrorResponse`, `PaginatedResult`, `ServiceHealth`
 
 ## Two-Tier Config Model
@@ -55,3 +56,30 @@ const serviceConfig = createConfigManager({
 await serviceConfig.load();
 const port = serviceConfig.getNumber('PORT', 3001);
 ```
+
+## Object Storage (Neon)
+
+Bucket is declared in the root `neon.ts` (`uploads`, private) and created with `neon deploy`, which also writes
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` to `.env.local`.
+Add those four keys to the `"global config"` group in the config manager (admin-service) so every service shares them.
+Optionally set `STORAGE_BUCKET` in the global group or a service's own group (the service decides the default).
+Services never read these from `.env`; only auth-service and admin-service use `.env` (env fallback is opt-in via
+`fallbackToEnv: true`).
+
+```ts
+import { createNeonStorageFromGlobalConfig } from '@app/core/storage';
+
+const storage = await createNeonStorageFromGlobalConfig({
+  configManager: globalConfig,                 // reuse the already-loaded global config
+  bucket: 'uploads',
+  maxSizeBytes: 5 * 1024 * 1024,
+  allowedMimeTypes: ['image/png', 'image/jpeg'],
+});
+
+const saved = await storage.save({ buffer, originalName: 'a.png', mimeType: 'image/png', folder: 'products/123' });
+// saved.key  -> store this in your DB
+const url = await storage.url(saved.key);      // presigned GET, 1h by default
+await storage.delete(saved.key);
+```
+
+See `backend/order-service/src/modules/products` for a full example (soft-deleted products with images).

@@ -44,6 +44,20 @@ function sanitizeSegment(segment: string): string {
   return segment.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
 }
 
+/** Builds a collision-free, sanitized object key: `<folder>/<uuid><.ext>`. Shared by all storage providers. */
+export function buildStorageKey(originalName: string, folder?: string): string {
+  const ext = sanitizeExtension(originalName);
+  const safeFolder = folder
+    ? folder
+        .split(/[\\/]+/)
+        .map(sanitizeSegment)
+        .filter(Boolean)
+        .join('/')
+    : '';
+  const fileName = `${randomUUID()}${ext}`;
+  return safeFolder ? `${safeFolder}/${fileName}` : fileName;
+}
+
 export function validateUpload(input: UploadInput, options: UploadValidationOptions = {}): void {
   const maxSizeBytes = options.maxSizeBytes ?? DEFAULT_MAX_SIZE_BYTES;
   if (input.buffer.byteLength === 0) {
@@ -91,16 +105,7 @@ export class LocalStorageProvider implements StorageProvider {
       allowedMimeTypes: this.allowedMimeTypes,
     });
 
-    const ext = sanitizeExtension(input.originalName);
-    const safeFolder = input.folder
-      ? input.folder
-          .split(/[\\/]+/)
-          .map(sanitizeSegment)
-          .filter(Boolean)
-          .join('/')
-      : '';
-    const fileName = `${randomUUID()}${ext}`;
-    const key = safeFolder ? `${safeFolder}/${fileName}` : fileName;
+    const key = buildStorageKey(input.originalName, input.folder);
     const targetPath = this.resolveKeyPath(key);
 
     await mkdir(path.dirname(targetPath), { recursive: true });

@@ -105,3 +105,73 @@ export function mapToDotEnv(config: Record<string, ConfigValue>): string {
     })
     .join('\n');
 }
+
+export interface PastedConfigItem {
+  key: string;
+  value: ConfigValue;
+}
+
+const SECRET_KEY_PATTERN = /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|ACCESS_KEY|API_KEY|_KEY$|^KEY$|CREDENTIAL|DATABASE_URL)/i;
+
+/** Guess whether a pasted key should be masked in the UI and redacted in audit logs. */
+export function looksSecret(key: string): boolean {
+  return SECRET_KEY_PATTERN.test(key);
+}
+
+function unquote(raw: string): string {
+  const v = raw.trim();
+  const quote = v[0];
+  if ((quote === '"' || quote === "'") && v.length >= 2 && v.endsWith(quote)) {
+    return v.slice(1, -1);
+  }
+  // Unquoted: strip an inline comment that starts after whitespace (KEY=value # note).
+  return v.replace(/\s+#.*$/, '');
+}
+
+/**
+ * Parse pasted config text. Accepts a JSON object, or one entry per line as
+ * `KEY=value`, `KEY: value`, `export KEY=value` (.env style). Blank lines and `#` comments are skipped.
+ * Later duplicates win. Values from text lines stay strings; JSON keeps its native types.
+ */
+export function parsePastedConfig(text: string): { items: PastedConfigItem[]; errors: string[] } {
+  const errors: string[] = [];
+  const byKey = new Map<string, ConfigValue>();
+  const input = text.trim();
+  if (!input) return { items: [], errors: [] };
+
+  if (input.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, ConfigValue>)) {
+          if (k.trim()) byKey.set(k.trim(), v);
+        }
+        return { items: [...byKey].map(([key, value]) => ({ key, value })), errors };
+      }
+    } catch {
+      // Not valid JSON: fall through and treat it as lines.
+    }
+  }
+
+  input.split(/\r?\n/).forEach((rawLine, index) => {
+    const line = rawLine.trim().replace(/^export\s+/, '');
+    if (!line || line.startsWith('#')) return;
+
+    const eq = line.indexOf('=');
+    const colon = line.search(/:\s/);
+    const sep = eq === -1 ? colon : colon === -1 ? eq : Math.min(eq, colon);
+    if (sep <= 0) {
+      errors.push(`Line ${index + 1}: expected KEY=value`);
+      return;
+    }
+
+    const key = line.slice(0, sep).trim().replace(/^["']|["']$/g, '');
+    if (!/^[A-Za-z_][A-Za-z0-9_.\-]*$/.test(key)) {
+      errors.push(`Line ${index + 1}: invalid key "${key.slice(0, 40)}"`);
+      return;
+    }
+    byKey.set(key, unquote(line.slice(sep + 1)));
+  });
+
+  return { items: [...byKey].map(([key, value]) => ({ key, value })), errors };
+}

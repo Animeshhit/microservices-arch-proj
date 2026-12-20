@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   Pencil,
+  ClipboardPaste,
   Plus,
   RotateCcw,
   Search,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  bulkUpsertConfigsAction,
   createConfigAction,
   restoreConfigAction,
   softDeleteConfigAction,
@@ -67,7 +69,9 @@ import {
   detectValueKind,
   formatDateTime,
   formatValuePreview,
+  looksSecret,
   mapToDotEnv,
+  parsePastedConfig,
   parseTypedValue,
   type ValueKind,
   valueToInputString,
@@ -190,6 +194,10 @@ export function GroupDetailClient({
   const [deleting, setDeleting] = React.useState<ConfigEntry | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  const [pasteOpen, setPasteOpen] = React.useState(false);
+  const [pasteText, setPasteText] = React.useState('');
+  const [secretOverrides, setSecretOverrides] = React.useState<Record<string, boolean>>({});
+
   const [key, setKey] = React.useState('');
   const [valueKind, setValueKind] = React.useState<ValueKind>('string');
   const [valueRaw, setValueRaw] = React.useState('');
@@ -213,6 +221,59 @@ export function GroupDetailClient({
     [resolvedMap]
   );
   const envMapText = React.useMemo(() => mapToDotEnv(resolvedMap), [resolvedMap]);
+
+  const pasted = React.useMemo(() => parsePastedConfig(pasteText), [pasteText]);
+  const existingKeys = React.useMemo(
+    () => new Set(entries.filter((e) => !e.isDeleted).map((e) => e.key)),
+    [entries]
+  );
+  const isSecretFor = (k: string) => secretOverrides[k] ?? looksSecret(k);
+
+  const openPaste = () => {
+    setPasteText('');
+    setSecretOverrides({});
+    setPasteOpen(true);
+  };
+
+  const handlePasteSubmit = async () => {
+    if (pasted.items.length === 0) {
+      toast.error('Paste at least one KEY=value line');
+      return;
+    }
+    setBusy(true);
+    const result = await bulkUpsertConfigsAction(
+      group.id,
+      pasted.items.map((it) => ({ ...it, isSecret: isSecretFor(it.key) }))
+    );
+    setBusy(false);
+
+    if (!result.ok || !result.data) {
+      toast.error(result.error ?? 'Failed to add keys');
+      return;
+    }
+    const { created, updated, failed } = result.data;
+    if (created.length + updated.length > 0) {
+      toast.success(
+        [created.length && `Added ${created.length}`, updated.length && `updated ${updated.length}`]
+          .filter(Boolean)
+          .join(', ')
+      );
+    }
+    if (failed.length > 0) {
+      toast.error(`${failed.length} failed: ${failed.map((f) => `${f.key} (${f.error})`).join('; ')}`);
+      // Keep only the failed lines so the user can fix and retry.
+      const failedKeys = new Set(failed.map((f) => f.key));
+      setPasteText(
+        pasted.items
+          .filter((it) => failedKeys.has(it.key))
+          .map((it) => `${it.key}=${typeof it.value === 'string' ? it.value : JSON.stringify(it.value)}`)
+          .join('\n')
+      );
+    } else {
+      setPasteOpen(false);
+    }
+    router.refresh();
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -343,10 +404,16 @@ export function GroupDetailClient({
         </TabsList>
 
         {!group.isDeleted && (
-          <Button size="sm" onClick={openCreate} className="text-xs">
-            <Plus className="size-3.5" />
-            Add Key
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={openPaste} className="text-xs">
+              <ClipboardPaste className="size-3.5" />
+              Paste Keys
+            </Button>
+            <Button size="sm" onClick={openCreate} className="text-xs">
+              <Plus className="size-3.5" />
+              Add Key
+            </Button>
+          </div>
         )}
       </div>
 
@@ -670,6 +737,96 @@ export function GroupDetailClient({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---------------- Paste Keys Dialog ---------------- */}
+      <Dialog open={pasteOpen} onOpenChange={setPasteOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Paste Keys</DialogTitle>
+            <DialogDescription className="text-xs">
+              Paste <span className="font-mono">KEY=value</span> lines (like a .env file) or a JSON
+              object. Existing keys are updated; new keys are added to{' '}
+              <span className="font-mono">{group.slug}</span>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <Textarea
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            placeholder={'AWS_REGION=us-east-1\nSTORAGE_BUCKET=uploads'}
+            rows={6}
+            spellCheck={false}
+            autoFocus
+            className="font-mono text-[11.5px]"
+          />
+
+          {pasted.errors.length > 0 && (
+            <ul className="space-y-0.5 text-[11px] text-destructive">
+              {pasted.errors.slice(0, 5).map((err) => (
+                <li key={err}>{err}</li>
+              ))}
+            </ul>
+          )}
+
+          {pasted.items.length > 0 && (
+            <div className="max-h-56 overflow-y-auto rounded-md border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="h-7 text-[11px]">Key</TableHead>
+                    <TableHead className="h-7 text-[11px]">Value</TableHead>
+                    <TableHead className="h-7 text-right text-[11px]">Secret</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pasted.items.map((it) => {
+                    const secret = isSecretFor(it.key);
+                    return (
+                      <TableRow key={it.key}>
+                        <TableCell className="py-1.5">
+                          <span className="font-mono text-[11.5px]">{it.key}</span>
+                          <Badge variant="outline" className="ml-1.5 h-4 px-1 text-[9.5px]">
+                            {existingKeys.has(it.key) ? 'update' : 'new'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[200px] truncate py-1.5 font-mono text-[11px] text-muted-foreground">
+                          {secret ? '••••••••' : formatValuePreview(it.value)}
+                        </TableCell>
+                        <TableCell className="py-1.5 text-right">
+                          <Switch
+                            checked={secret}
+                            onCheckedChange={(v) =>
+                              setSecretOverrides((prev) => ({ ...prev, [it.key]: v }))
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={() => setPasteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy || pasted.items.length === 0}
+              onClick={handlePasteSubmit}
+            >
+              {busy
+                ? 'Saving...'
+                : pasted.items.length > 0
+                  ? `Save ${pasted.items.length} key${pasted.items.length === 1 ? '' : 's'}`
+                  : 'Save'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
