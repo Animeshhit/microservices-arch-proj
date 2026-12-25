@@ -6,17 +6,19 @@
   "workspaces": [
     "core",
     "backend/order-service",
-    "backend/auth-service"
+    "backend/auth-service",
+    "letzgetsocial/faviourite-service"
   ],
   "scripts": {
     "build:core": "npm run build -w @app/core",
-    "build": "npm run build -w @app/core && npm run build -w order-service && npm run build -w auth-service && npm --prefix backend/admin-service run build",
+    "build": "npm run build -w @app/core && npm run build -w order-service && npm run build -w auth-service && npm run build -w faviourite-service && npm --prefix backend/admin-service run build",
     "typecheck": "npm run build -w @app/core && npm run typecheck --workspaces --if-present && npm --prefix backend/admin-service run typecheck",
     "dev:order": "npm run build -w @app/core && npm run dev -w order-service",
     "dev:auth": "npm run build -w @app/core && npm run dev -w auth-service",
     "dev:admin": "npm --prefix backend/admin-service run dev",
     "dev:shell": "npm --prefix frontend/shell-frontend run dev",
-    "dev:order-react": "npm --prefix frontend/order-react run dev"
+    "dev:order-react": "npm --prefix frontend/order-react run dev",
+    "dev:faviourite": "npm run build -w @app/core && npm run dev -w faviourite-service"
   },
   "engines": {
     "node": ">=20"
