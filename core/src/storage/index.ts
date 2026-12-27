@@ -103,6 +103,9 @@ export class NeonStorageProvider implements StorageProvider {
       ...(accessKeyId && secretAccessKey
         ? { credentials: { accessKeyId, secretAccessKey } }
         : {}),
+      // Prevent @aws-sdk/client-s3 v3 from baking CRC32 checksum headers into presigned browser PUT URLs
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
 
     this.files = new Files({
@@ -155,7 +158,6 @@ export class NeonStorageProvider implements StorageProvider {
       Bucket: this.bucket,
       Key: key,
       ContentType: mimeType,
-      ...(input.sizeBytes !== undefined ? { ContentLength: input.sizeBytes } : {}),
     });
 
     const uploadUrl = await getSignedUrl(this.s3, command, { expiresIn });
