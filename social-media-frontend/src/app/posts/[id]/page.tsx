@@ -7,6 +7,7 @@ import { AppFrame } from "@/components/app-frame";
 import { CommentForm } from "@/components/comment-form";
 import { FeedSkeleton } from "@/components/feed-skeleton";
 import { PostCard } from "@/components/post-card";
+import { PostManageControls } from "@/components/post-manage-controls";
 import { getCommentsByPostId, getPostById } from "@/lib/data";
 import { formatPostTimestamp } from "@/lib/format";
 
@@ -15,9 +16,23 @@ export const metadata: Metadata = {
   description: "Read a note and join the conversation on Ripple.",
 };
 
-async function PostDetailContent({ params }: { params: Promise<{ id: string }> }) {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function PostDetailContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ includeDeleted?: string }>;
+}) {
   const { id } = await params;
-  const [post, comments] = await Promise.all([getPostById(id), getCommentsByPostId(id)]);
+  const sp = await searchParams;
+  const includeDeleted = sp.includeDeleted === "true";
+
+  const [post, comments] = await Promise.all([
+    getPostById(id, includeDeleted),
+    getCommentsByPostId(id),
+  ]);
 
   if (!post) {
     notFound();
@@ -34,6 +49,8 @@ async function PostDetailContent({ params }: { params: Promise<{ id: string }> }
       </Link>
 
       <PostCard post={post} isLcp />
+
+      {UUID_PATTERN.test(post.id) && <PostManageControls post={post} />}
 
       <CommentForm postId={post.id} />
 
@@ -90,11 +107,17 @@ async function PostDetailContent({ params }: { params: Promise<{ id: string }> }
   );
 }
 
-export default function PostDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function PostDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ includeDeleted?: string }>;
+}) {
   return (
     <AppFrame>
       <Suspense fallback={<FeedSkeleton count={3} />}>
-        <PostDetailContent params={params} />
+        <PostDetailContent params={params} searchParams={searchParams} />
       </Suspense>
     </AppFrame>
   );

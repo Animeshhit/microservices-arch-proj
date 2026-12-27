@@ -6,10 +6,14 @@ import {
   SEED_POSTS,
   SEED_TOPICS,
 } from "./mock-data";
+import {
+  fetchPostFromService,
+  fetchPostsFromService,
+  mapBackendPostToUiPost,
+} from "./posts-api";
 import type { Comment, Creator, NotificationItem, Post, Topic } from "./types";
 
-// In-memory runtime store for newly created posts/comments during local demo sessions.
-// Replace these functions with real API calls when the backend feed/post services are connected.
+// In-memory runtime store for fallback demo sessions when post-image-service is offline.
 const runtimePosts: Post[] = [...SEED_POSTS];
 const runtimeComments: Comment[] = [...SEED_COMMENTS];
 
@@ -33,11 +37,25 @@ export interface PostsPage {
   total: number;
 }
 
+async function loadCombinedPosts(includeDeleted = false): Promise<Post[]> {
+  try {
+    const res = await fetchPostsFromService({ limit: 50, includeDeleted });
+    const livePosts = res.items.map(mapBackendPostToUiPost);
+    if (livePosts.length > 0) {
+      return [...livePosts, ...runtimePosts];
+    }
+  } catch {
+    // Gracefully fall back to demo seed posts when post-image-service is offline.
+  }
+  return runtimePosts;
+}
+
 export async function getPublicPostsPage(options?: {
   topic?: string;
   query?: string;
   cursor?: number;
   limit?: number;
+  includeDeleted?: boolean;
 }): Promise<PostsPage> {
   "use cache";
   cacheLife("minutes");
@@ -48,7 +66,7 @@ export async function getPublicPostsPage(options?: {
   const cursor = Math.max(0, options?.cursor ?? 0);
   const limit = Math.min(20, Math.max(1, options?.limit ?? 6));
 
-  let filtered = runtimePosts;
+  let filtered = await loadCombinedPosts(Boolean(options?.includeDeleted));
   if (topic && topic !== "all") {
     filtered = filtered.filter((p) => p.topic.toLowerCase() === topic);
   }
@@ -56,6 +74,7 @@ export async function getPublicPostsPage(options?: {
     filtered = filtered.filter(
       (p) =>
         p.content.toLowerCase().includes(query) ||
+        (p.title?.toLowerCase().includes(query) ?? false) ||
         p.authorName.toLowerCase().includes(query) ||
         p.authorHandle.toLowerCase().includes(query) ||
         p.topic.toLowerCase().includes(query)
@@ -76,13 +95,25 @@ export async function getFeaturedPosts(limit = 3): Promise<Post[]> {
   "use cache";
   cacheLife("minutes");
   cacheTag("posts");
-  return runtimePosts.slice(0, limit);
+  const all = await loadCombinedPosts(false);
+  return all.slice(0, limit);
 }
 
-export async function getPostById(id: string): Promise<Post | null> {
+export async function getPostById(id: string, includeDeleted = false): Promise<Post | null> {
   "use cache";
   cacheLife("minutes");
   cacheTag("posts", `post-${id}`);
+
+  // UUIDs come from post-image-service
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    try {
+      const backendPost = await fetchPostFromService(id, includeDeleted);
+      return mapBackendPostToUiPost(backendPost);
+    } catch {
+      return null;
+    }
+  }
+
   return runtimePosts.find((p) => p.id === id) ?? null;
 }
 

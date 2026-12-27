@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const serverEnvSchema = z.object({
   AUTH_SERVICE_URL: z.string().url().default("http://127.0.0.1:3003"),
+  POST_IMAGE_SERVICE_URL: z.string().url().default("http://127.0.0.1:3005"),
   COOKIE_SECURE: z
     .enum(["true", "false"])
     .default("false")
@@ -18,6 +19,7 @@ export function getServerEnv(): ServerEnv {
 
   const parsed = serverEnvSchema.safeParse({
     AUTH_SERVICE_URL: process.env.AUTH_SERVICE_URL || undefined,
+    POST_IMAGE_SERVICE_URL: process.env.POST_IMAGE_SERVICE_URL || undefined,
     COOKIE_SECURE: process.env.COOKIE_SECURE || undefined,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || undefined,
   });

@@ -22,16 +22,34 @@ export const registerSchema = z.object({
 
 export type RegisterValues = z.infer<typeof registerSchema>;
 
+export const postVisibilitySchema = z.enum(["public", "followers", "private"]);
+
 export const createPostSchema = z.object({
+  title: z.string().trim().max(200, "Title is too long (max 200 characters)").optional(),
   content: z
     .string()
     .trim()
     .min(4, "Write at least a few characters")
     .max(600, "Keep posts concise (max 600 characters)"),
   topic: z.string().trim().min(1, "Choose a topic"),
+  visibility: postVisibilitySchema.optional(),
 });
 
 export type CreatePostValues = z.infer<typeof createPostSchema>;
+
+export const updatePostSchema = z.object({
+  postId: z.string().min(1),
+  title: z.string().trim().min(1, "Title is required").max(200, "Title is too long").optional(),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Content is required")
+    .max(10000, "Content is too long")
+    .optional(),
+  visibility: postVisibilitySchema.optional(),
+});
+
+export type UpdatePostValues = z.infer<typeof updatePostSchema>;
 
 export const createCommentSchema = z.object({
   postId: z.string().min(1),

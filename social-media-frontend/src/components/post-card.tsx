@@ -38,11 +38,31 @@ export function PostCard({ post, isLcp = false }: { post: Post; isLcp?: boolean 
             </time>
           </div>
 
-          <Link href={`/posts/${post.id}`} className="mt-2 block">
+          <Link href={`/posts/${post.id}`} className="mt-2 block space-y-1">
+            {post.title && (
+              <h3 className="text-foreground text-[16px] font-semibold tracking-tight">
+                {post.title}
+              </h3>
+            )}
             <p className="text-foreground/92 text-[15px] leading-relaxed">
               {post.content}
             </p>
           </Link>
+
+          {(post.isDeleted || (post.visibility && post.visibility !== "public")) && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {post.isDeleted && (
+                <span className="bg-destructive/10 text-destructive inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium">
+                  Deleted
+                </span>
+              )}
+              {post.visibility && post.visibility !== "public" && (
+                <span className="bg-secondary text-secondary-foreground inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium capitalize">
+                  {post.visibility}
+                </span>
+              )}
+            </div>
+          )}
 
           {post.image && (
             <Link

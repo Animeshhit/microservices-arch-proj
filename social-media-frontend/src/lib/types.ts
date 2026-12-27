@@ -13,8 +13,31 @@ export interface Creator {
   avatarTone: string;
 }
 
+export type PostVisibility = "public" | "followers" | "private";
+
+export interface PostMedia {
+  id: string;
+  postId: string;
+  userId: string;
+  storageKey: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  caption: string | null;
+  sortOrder: number;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+}
+
 export interface Post {
   id: string;
+  title?: string;
+  visibility?: PostVisibility;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  authorId?: string;
   authorHandle: string;
   authorName: string;
   authorInitials: string;
@@ -24,7 +47,9 @@ export interface Post {
   topic: string;
   image?: string;
   imageAlt?: string;
+  images?: PostMedia[];
   createdAt: string;
+  updatedAt?: string;
   likes: number;
   commentsCount: number;
   reposts: number;
