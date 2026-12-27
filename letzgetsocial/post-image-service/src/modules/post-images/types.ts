@@ -41,6 +41,24 @@ export interface UploadPostImageInput {
   sortOrder?: number;
 }
 
+export interface PresignPostImageInput {
+  userId?: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes?: number;
+  expiresIn?: number;
+}
+
+export interface CompletePostImageUploadInput {
+  userId?: string;
+  storageKey: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption?: string | null;
+  sortOrder?: number;
+}
+
 export interface ListImagesQuery {
   userId?: string;
   includeDeleted?: boolean;

@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import type { PostImageService } from './service.js';
 import type {
+  CompletePostImageUploadInput,
   DeleteImageQuery,
   ListImagesQuery,
   ListPostImagesQuery,
+  PresignPostImageInput,
   UploadPostImageInput,
 } from './types.js';
 
@@ -12,6 +14,76 @@ export function registerPostImageRoutes(
   postImageService: PostImageService
 ): void {
   // All routes are intentionally open (no JWT) for now.
+
+  app.post<{ Params: { postId: string }; Body: PresignPostImageInput }>(
+    '/v1/posts/:postId/images/presign',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['postId'],
+          properties: {
+            postId: { type: 'string', minLength: 1, maxLength: 128 },
+          },
+        },
+        body: {
+          type: 'object',
+          required: ['originalName', 'mimeType'],
+          additionalProperties: false,
+          properties: {
+            userId: { type: 'string', minLength: 1, maxLength: 128 },
+            originalName: { type: 'string', minLength: 1, maxLength: 255 },
+            mimeType: { type: 'string', minLength: 3, maxLength: 100 },
+            sizeBytes: { type: 'integer', minimum: 1 },
+            expiresIn: { type: 'integer', minimum: 60, maximum: 3600 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const result = await postImageService.presignUpload(
+        request.params.postId,
+        request.body
+      );
+      return { success: true, data: result };
+    }
+  );
+
+  app.post<{ Params: { postId: string }; Body: CompletePostImageUploadInput }>(
+    '/v1/posts/:postId/images/complete',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['postId'],
+          properties: {
+            postId: { type: 'string', minLength: 1, maxLength: 128 },
+          },
+        },
+        body: {
+          type: 'object',
+          required: ['storageKey', 'originalName', 'mimeType', 'sizeBytes'],
+          additionalProperties: false,
+          properties: {
+            userId: { type: 'string', minLength: 1, maxLength: 128 },
+            storageKey: { type: 'string', minLength: 1, maxLength: 500 },
+            originalName: { type: 'string', minLength: 1, maxLength: 255 },
+            mimeType: { type: 'string', minLength: 3, maxLength: 100 },
+            sizeBytes: { type: 'integer', minimum: 1 },
+            caption: { type: ['string', 'null'], maxLength: 500 },
+            sortOrder: { type: 'integer', minimum: 0 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const image = await postImageService.completeUpload(
+        request.params.postId,
+        request.body
+      );
+      return reply.status(201).send({ success: true, data: image });
+    }
+  );
 
   app.post<{ Params: { postId: string }; Body: UploadPostImageInput }>(
     '/v1/posts/:postId/images',

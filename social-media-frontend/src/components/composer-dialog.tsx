@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { uploadImageDirectToPost } from "@/lib/direct-upload";
 import type { PostVisibility, Topic } from "@/lib/types";
 import { createPostSchema, type CreatePostValues } from "@/lib/validation";
 
@@ -32,9 +33,7 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 interface PendingImage {
-  originalName: string;
-  mimeType: string;
-  dataBase64: string;
+  file: File;
   previewUrl: string;
 }
 
@@ -53,6 +52,14 @@ export function ComposerDialog({
   const [pendingImage, setPendingImage] = React.useState<PendingImage | null>(null);
   const [inputKey, setInputKey] = React.useState(0);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (pendingImage?.previewUrl) {
+        URL.revokeObjectURL(pendingImage.previewUrl);
+      }
+    };
+  }, [pendingImage]);
 
   const form = useForm<CreatePostValues>({
     resolver: zodResolver(createPostSchema),
@@ -80,21 +87,10 @@ export function ComposerDialog({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      if (!result) {
-        toast.error("Could not read image file");
-        return;
-      }
-      setPendingImage({
-        originalName: file.name,
-        mimeType: file.type,
-        dataBase64: result,
-        previewUrl: result,
-      });
-    };
-    reader.readAsDataURL(file);
+    setPendingImage({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    });
   };
 
   const clearImage = () => {
@@ -109,22 +105,35 @@ export function ComposerDialog({
       content: values.content,
       topic: values.topic,
       visibility: (values.visibility ?? "public") as PostVisibility,
-      image: pendingImage
-        ? {
-            originalName: pendingImage.originalName,
-            mimeType: pendingImage.mimeType,
-            dataBase64: pendingImage.dataBase64,
-            caption: values.title?.trim() || null,
-          }
-        : undefined,
     });
-    setSubmitting(false);
 
-    if (!result.ok) {
+    if (!result.ok || !result.data) {
+      setSubmitting(false);
       toast.error(result.error ?? "Unable to publish post");
       return;
     }
 
+    if (pendingImage) {
+      try {
+        await uploadImageDirectToPost(
+          result.data.id,
+          pendingImage.file,
+          values.title?.trim() || null
+        );
+      } catch (err) {
+        setSubmitting(false);
+        toast.error(
+          err instanceof Error
+            ? `Post created, but image upload failed: ${err.message}`
+            : "Post created, but image upload failed"
+        );
+        await queryClient.invalidateQueries({ queryKey: ["posts"] });
+        router.refresh();
+        return;
+      }
+    }
+
+    setSubmitting(false);
     toast.success("Post published to stream");
     form.reset({
       title: "",
@@ -218,7 +227,7 @@ export function ComposerDialog({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={pendingImage.previewUrl}
-                  alt={pendingImage.originalName}
+                  alt={pendingImage.file.name}
                   className="max-h-48 w-full object-cover"
                 />
                 <button

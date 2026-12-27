@@ -204,6 +204,54 @@ export async function restorePostInService(postId: string): Promise<BackendPost>
   });
 }
 
+export interface BackendPresignedUpload {
+  key: string;
+  uploadUrl: string;
+  method: "PUT";
+  headers: Record<string, string>;
+  expiresIn: number;
+}
+
+export async function presignPostImageUploadInService(
+  postId: string,
+  input: {
+    userId?: string;
+    originalName: string;
+    mimeType: string;
+    sizeBytes?: number;
+    expiresIn?: number;
+  }
+): Promise<BackendPresignedUpload> {
+  return postServiceFetch<BackendPresignedUpload>(
+    `/v1/posts/${encodeURIComponent(postId)}/images/presign`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function completePostImageUploadInService(
+  postId: string,
+  input: {
+    userId?: string;
+    storageKey: string;
+    originalName: string;
+    mimeType: string;
+    sizeBytes: number;
+    caption?: string | null;
+    sortOrder?: number;
+  }
+): Promise<PostMedia> {
+  return postServiceFetch<PostMedia>(
+    `/v1/posts/${encodeURIComponent(postId)}/images/complete`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export async function uploadPostImageInService(
   postId: string,
   input: {

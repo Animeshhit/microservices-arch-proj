@@ -1,3 +1,5 @@
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Files } from 'files-sdk';
 import { neon } from 'files-sdk/neon';
 import type { ConfigManagerClient } from '../config-manager/index.js';
@@ -33,7 +35,24 @@ export interface StoredObject {
   lastModified?: number;
 }
 
+export interface PresignUploadInput {
+  originalName: string;
+  mimeType: string;
+  sizeBytes?: number;
+  folder?: string;
+  expiresIn?: number;
+}
+
+export interface PresignedUploadResult {
+  key: string;
+  uploadUrl: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresIn: number;
+}
+
 const DEFAULT_URL_EXPIRES_IN = 3600;
+const DEFAULT_UPLOAD_EXPIRES_IN = 300;
 
 /** Config-manager key names, used in error messages. */
 const CONFIG_KEYS = {
@@ -62,6 +81,7 @@ function assertSafeKey(key: string): void {
 export class NeonStorageProvider implements StorageProvider {
   public readonly bucket: string;
   private readonly files: Files;
+  private readonly s3: S3Client;
   private readonly urlExpiresIn: number;
   private readonly validation: UploadValidationOptions;
 
@@ -72,6 +92,19 @@ export class NeonStorageProvider implements StorageProvider {
       maxSizeBytes: options.maxSizeBytes,
       allowedMimeTypes: options.allowedMimeTypes,
     };
+    const endpoint = options.endpoint ?? process.env.AWS_ENDPOINT_URL_S3;
+    const region = options.region ?? process.env.AWS_REGION ?? 'auto';
+    const accessKeyId = options.accessKeyId ?? process.env.AWS_ACCESS_KEY_ID;
+    const secretAccessKey = options.secretAccessKey ?? process.env.AWS_SECRET_ACCESS_KEY;
+
+    this.s3 = new S3Client({
+      region,
+      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+      ...(accessKeyId && secretAccessKey
+        ? { credentials: { accessKeyId, secretAccessKey } }
+        : {}),
+    });
+
     this.files = new Files({
       adapter: neon({
         bucket: options.bucket,
@@ -82,6 +115,60 @@ export class NeonStorageProvider implements StorageProvider {
         defaultUrlExpiresIn: this.urlExpiresIn,
       }),
     });
+  }
+
+  /**
+   * Issues a short-lived presigned PUT URL so clients upload raw bytes directly to object storage
+   * without routing image payloads through Node.js API servers.
+   */
+  public async presignUpload(input: PresignUploadInput): Promise<PresignedUploadResult> {
+    const mimeType = input.mimeType.trim().toLowerCase();
+    const originalName = input.originalName.trim();
+    if (!originalName) {
+      throw new BadRequestError('originalName is required');
+    }
+
+    const maxSizeBytes = this.validation.maxSizeBytes;
+    if (input.sizeBytes !== undefined) {
+      if (input.sizeBytes <= 0) {
+        throw new BadRequestError('File size must be greater than 0 bytes');
+      }
+      if (maxSizeBytes !== undefined && input.sizeBytes > maxSizeBytes) {
+        throw new BadRequestError(`File exceeds maximum allowed size of ${maxSizeBytes} bytes`);
+      }
+    }
+
+    if (
+      this.validation.allowedMimeTypes &&
+      this.validation.allowedMimeTypes.length > 0 &&
+      !this.validation.allowedMimeTypes.includes(mimeType)
+    ) {
+      throw new BadRequestError(`Unsupported file type: ${mimeType}`, {
+        allowedMimeTypes: this.validation.allowedMimeTypes,
+      });
+    }
+
+    const key = buildStorageKey(originalName, input.folder);
+    const expiresIn = Math.min(3600, Math.max(60, input.expiresIn ?? DEFAULT_UPLOAD_EXPIRES_IN));
+
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ContentType: mimeType,
+      ...(input.sizeBytes !== undefined ? { ContentLength: input.sizeBytes } : {}),
+    });
+
+    const uploadUrl = await getSignedUrl(this.s3, command, { expiresIn });
+
+    return {
+      key,
+      uploadUrl,
+      method: 'PUT',
+      headers: {
+        'content-type': mimeType,
+      },
+      expiresIn,
+    };
   }
 
   /** Validates, stores under `<folder>/<uuid><ext>`, and returns metadata plus a presigned read URL. */

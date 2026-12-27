@@ -11,7 +11,6 @@ import {
   restoreImageAction,
   restorePostAction,
   updatePostAction,
-  uploadPostImageAction,
 } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { uploadImageDirectToPost } from "@/lib/direct-upload";
 import type { Post, PostMedia, PostVisibility } from "@/lib/types";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -114,7 +114,7 @@ export function PostManageControls({ post }: { post: Post }) {
     await refreshAll();
   };
 
-  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -130,29 +130,17 @@ export function PostManageControls({ post }: { post: Post }) {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataBase64 = typeof reader.result === "string" ? reader.result : "";
-      if (!dataBase64) return;
-
-      setBusy(true);
-      const res = await uploadPostImageAction(post.id, {
-        originalName: file.name,
-        mimeType: file.type,
-        dataBase64,
-      });
-      setBusy(false);
-      e.target.value = "";
-
-      if (!res.ok) {
-        toast.error(res.error ?? "Failed to upload image");
-        return;
-      }
-
+    setBusy(true);
+    try {
+      await uploadImageDirectToPost(post.id, file);
       toast.success("Image uploaded");
       await refreshAll();
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload image");
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
   };
 
   const handleDeleteImage = async (img: PostMedia) => {

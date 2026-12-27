@@ -1,12 +1,14 @@
 import type { PostgresClient } from '@app/core/db';
 import { BadRequestError, NotFoundError } from '@app/core/errors';
-import type { NeonStorageProvider } from '@app/core/storage';
+import type { NeonStorageProvider, PresignedUploadResult } from '@app/core/storage';
 import {
+  type CompletePostImageUploadInput,
   type ListImagesQuery,
   type ListPostImagesQuery,
   type PaginatedPostImages,
   type PostImage,
   type PostImageRow,
+  type PresignPostImageInput,
   type UploadPostImageInput,
   mapPostImageRow,
 } from './types.js';
@@ -44,6 +46,89 @@ export class PostImageService {
   public async signRow(row: PostImageRow): Promise<PostImage> {
     const freshUrl = await this.storage.url(row.storage_key).catch(() => row.url);
     return mapPostImageRow(row, freshUrl);
+  }
+
+  public async presignUpload(
+    postId: string,
+    input: PresignPostImageInput
+  ): Promise<PresignedUploadResult> {
+    const cleanPostId = postId.trim();
+    if (!cleanPostId) {
+      throw new BadRequestError('postId is required');
+    }
+
+    const postCheck = await this.db.query<{ id: string }>(
+      `SELECT id FROM posts WHERE id::text = $1 AND is_deleted = FALSE LIMIT 1`,
+      [cleanPostId]
+    );
+    if (postCheck.rows.length === 0) {
+      throw new NotFoundError('Post not found or has been deleted');
+    }
+
+    return this.storage.presignUpload({
+      originalName: input.originalName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      folder: `posts/${cleanPostId}`,
+      expiresIn: input.expiresIn,
+    });
+  }
+
+  public async completeUpload(
+    postId: string,
+    input: CompletePostImageUploadInput
+  ): Promise<PostImage> {
+    const cleanPostId = postId.trim();
+    const storageKey = input.storageKey.trim();
+    if (!cleanPostId || !storageKey) {
+      throw new BadRequestError('postId and storageKey are required');
+    }
+
+    const expectedPrefix = `posts/${cleanPostId}/`;
+    if (!storageKey.startsWith(expectedPrefix)) {
+      throw new BadRequestError('storageKey does not belong to this post');
+    }
+
+    const postCheck = await this.db.query<{ id: string; user_id: string }>(
+      `SELECT id, user_id FROM posts WHERE id::text = $1 AND is_deleted = FALSE LIMIT 1`,
+      [cleanPostId]
+    );
+    if (postCheck.rows.length === 0) {
+      throw new NotFoundError('Post not found or has been deleted');
+    }
+
+    const exists = await this.storage.exists(storageKey);
+    if (!exists) {
+      throw new BadRequestError(
+        'Uploaded object not found in storage yet. Complete the PUT upload before calling /complete.'
+      );
+    }
+
+    const userId = input.userId?.trim() || postCheck.rows[0]!.user_id || 'anonymous';
+    const caption = input.caption?.trim() ? input.caption.trim() : null;
+    const sortOrder = input.sortOrder ?? 0;
+    const readUrl = await this.storage.url(storageKey);
+
+    const result = await this.db.query<PostImageRow>(
+      `INSERT INTO post_images (
+         post_id, user_id, storage_key, original_name, mime_type, size_bytes, url, caption, sort_order, is_deleted
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE)
+       RETURNING ${SELECT_COLUMNS}`,
+      [
+        cleanPostId,
+        userId,
+        storageKey,
+        input.originalName.trim(),
+        input.mimeType.trim().toLowerCase(),
+        input.sizeBytes,
+        readUrl,
+        caption,
+        sortOrder,
+      ]
+    );
+
+    return mapPostImageRow(result.rows[0]!, readUrl);
   }
 
   public async upload(
