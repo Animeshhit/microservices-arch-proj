@@ -4,26 +4,58 @@ import { Bookmark, Heart, MessageCircle, Repeat2, Share2 } from "lucide-react";
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { toggleLikeAction } from "@/app/actions";
 import { formatCompactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function PostActions({
   postId,
   initialLikes,
+  initialLiked = false,
   commentsCount,
   initialReposts,
 }: {
   postId: string;
   initialLikes: number;
+  initialLiked?: boolean;
   commentsCount: number;
   initialReposts: number;
 }) {
-  const [liked, setLiked] = React.useState(false);
+  const [liked, setLiked] = React.useState(initialLiked);
+  const [likesCount, setLikesCount] = React.useState(initialLikes);
+  const [likeBusy, setLikeBusy] = React.useState(false);
   const [reposted, setReposted] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
 
-  const likesCount = initialLikes + (liked ? 1 : 0);
   const repostsCount = initialReposts + (reposted ? 1 : 0);
+
+  const handleToggleLike = async () => {
+    const nextLiked = !liked;
+    const prevLiked = liked;
+    const prevCount = likesCount;
+
+    setLiked(nextLiked);
+    setLikesCount(Math.max(0, prevCount + (nextLiked ? 1 : -1)));
+
+    // Demo seed posts are local-only; UUID posts persist in faviourite-service
+    if (!UUID_PATTERN.test(postId)) return;
+
+    setLikeBusy(true);
+    const res = await toggleLikeAction(postId);
+    setLikeBusy(false);
+
+    if (!res.ok || !res.data) {
+      setLiked(prevLiked);
+      setLikesCount(prevCount);
+      toast.error(res.error ?? "Unable to update like");
+      return;
+    }
+
+    setLiked(res.data.liked);
+    setLikesCount(res.data.likesCount);
+  };
 
   const handleShare = async () => {
     try {
@@ -40,7 +72,8 @@ export function PostActions({
       <div className="flex items-center gap-1 sm:gap-2">
         <button
           type="button"
-          onClick={() => setLiked((prev) => !prev)}
+          onClick={() => void handleToggleLike()}
+          disabled={likeBusy}
           aria-pressed={liked}
           aria-label={liked ? "Unlike post" : "Like post"}
           className={cn(

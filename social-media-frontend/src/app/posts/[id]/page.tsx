@@ -5,11 +5,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppFrame } from "@/components/app-frame";
 import { CommentForm } from "@/components/comment-form";
+import { CommentsList } from "@/components/comments-list";
 import { FeedSkeleton } from "@/components/feed-skeleton";
 import { PostCard } from "@/components/post-card";
 import { PostManageControls } from "@/components/post-manage-controls";
 import { getCommentsByPostId, getPostById } from "@/lib/data";
-import { formatPostTimestamp } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Post",
@@ -31,7 +31,7 @@ async function PostDetailContent({
 
   const [post, comments] = await Promise.all([
     getPostById(id, includeDeleted),
-    getCommentsByPostId(id),
+    getCommentsByPostId(id, includeDeleted),
   ]);
 
   if (!post) {
@@ -59,49 +59,7 @@ async function PostDetailContent({
           Replies ({comments.length})
         </h2>
 
-        {comments.length === 0 ? (
-          <div className="feed-card text-muted-foreground py-10 text-center text-sm">
-            No replies yet. Be the first to share a perspective.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {comments.map((comment) => (
-              <article key={comment.id} className="feed-card p-4">
-                <div className="flex items-start gap-3">
-                  <Link
-                    href={`/profile/${comment.authorHandle}`}
-                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${comment.authorTone}`}
-                  >
-                    {comment.authorInitials}
-                  </Link>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <Link
-                        href={`/profile/${comment.authorHandle}`}
-                        className="text-foreground text-sm font-semibold hover:underline"
-                      >
-                        {comment.authorName}
-                      </Link>
-                      <span className="text-muted-foreground text-xs">
-                        @{comment.authorHandle}
-                      </span>
-                      <span className="text-muted-foreground text-xs">·</span>
-                      <time
-                        dateTime={comment.createdAt}
-                        className="text-muted-foreground text-xs"
-                      >
-                        {formatPostTimestamp(comment.createdAt)}
-                      </time>
-                    </div>
-                    <p className="text-foreground/90 mt-1.5 text-sm leading-relaxed">
-                      {comment.body}
-                    </p>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
+        <CommentsList comments={comments} />
       </section>
     </div>
   );

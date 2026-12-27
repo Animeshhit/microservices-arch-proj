@@ -97,6 +97,7 @@ export function PostCard({ post, isLcp = false }: { post: Post; isLcp?: boolean 
           <PostActions
             postId={post.id}
             initialLikes={post.likes}
+            initialLiked={post.liked}
             commentsCount={post.commentsCount}
             initialReposts={post.reposts}
           />

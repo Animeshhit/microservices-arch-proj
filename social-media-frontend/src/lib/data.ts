@@ -7,11 +7,19 @@ import {
   SEED_TOPICS,
 } from "./mock-data";
 import {
+  fetchBatchPostStatsFromService,
+  fetchCommentsFromService,
+  fetchPostStatsFromService,
+  mapBackendCommentToUiComment,
+} from "./engagement-api";
+import {
   fetchPostFromService,
   fetchPostsFromService,
   mapBackendPostToUiPost,
 } from "./posts-api";
 import type { Comment, Creator, NotificationItem, Post, Topic } from "./types";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // In-memory runtime store for fallback demo sessions when post-image-service is offline.
 const runtimePosts: Post[] = [...SEED_POSTS];
@@ -42,6 +50,19 @@ async function loadCombinedPosts(includeDeleted = false): Promise<Post[]> {
     const res = await fetchPostsFromService({ limit: 50, includeDeleted });
     const livePosts = res.items.map(mapBackendPostToUiPost);
     if (livePosts.length > 0) {
+      try {
+        const statsMap = await fetchBatchPostStatsFromService(livePosts.map((p) => p.id));
+        for (const post of livePosts) {
+          const stats = statsMap[post.id];
+          if (stats) {
+            post.likes = stats.likesCount;
+            post.commentsCount = stats.commentsCount;
+            post.liked = stats.liked;
+          }
+        }
+      } catch {
+        // Keep posts visible even if faviourite-service is offline
+      }
       return [...livePosts, ...runtimePosts];
     }
   } catch {
@@ -105,10 +126,19 @@ export async function getPostById(id: string, includeDeleted = false): Promise<P
   cacheTag("posts", `post-${id}`);
 
   // UUIDs come from post-image-service
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  if (UUID_PATTERN.test(id)) {
     try {
       const backendPost = await fetchPostFromService(id, includeDeleted);
-      return mapBackendPostToUiPost(backendPost);
+      const post = mapBackendPostToUiPost(backendPost);
+      try {
+        const stats = await fetchPostStatsFromService(id);
+        post.likes = stats.likesCount;
+        post.commentsCount = stats.commentsCount;
+        post.liked = stats.liked;
+      } catch {
+        // Keep post detail visible if faviourite-service is offline
+      }
+      return post;
     } catch {
       return null;
     }
@@ -117,10 +147,23 @@ export async function getPostById(id: string, includeDeleted = false): Promise<P
   return runtimePosts.find((p) => p.id === id) ?? null;
 }
 
-export async function getCommentsByPostId(postId: string): Promise<Comment[]> {
+export async function getCommentsByPostId(
+  postId: string,
+  includeDeleted = false
+): Promise<Comment[]> {
   "use cache";
   cacheLife("minutes");
   cacheTag(`comments-${postId}`);
+
+  if (UUID_PATTERN.test(postId)) {
+    try {
+      const res = await fetchCommentsFromService(postId, { includeDeleted, limit: 100 });
+      return res.items.map(mapBackendCommentToUiComment);
+    } catch {
+      return [];
+    }
+  }
+
   return runtimeComments.filter((c) => c.postId === postId);
 }
 

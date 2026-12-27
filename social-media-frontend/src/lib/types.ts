@@ -51,6 +51,7 @@ export interface Post {
   createdAt: string;
   updatedAt?: string;
   likes: number;
+  liked?: boolean;
   commentsCount: number;
   reposts: number;
   readTimeMinutes: number;
@@ -59,12 +60,16 @@ export interface Post {
 export interface Comment {
   id: string;
   postId: string;
+  userId?: string;
+  parentId?: string | null;
   authorHandle: string;
   authorName: string;
   authorInitials: string;
   authorTone: string;
   body: string;
+  isDeleted?: boolean;
   createdAt: string;
+  updatedAt?: string;
   likes: number;
 }
 

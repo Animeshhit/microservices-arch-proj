@@ -48,9 +48,13 @@ export async function clearSessionCookie(): Promise<void> {
   store.delete(SESSION_COOKIE);
 }
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+export async function getSessionToken(): Promise<string | null> {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  return store.get(SESSION_COOKIE)?.value ?? null;
+}
+
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const token = await getSessionToken();
   if (!token) return null;
 
   const env = getServerEnv();

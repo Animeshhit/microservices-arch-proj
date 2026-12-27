@@ -2,8 +2,22 @@
 
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { clearSessionCookie, getSessionUser, setSessionCookie } from "@/lib/auth";
+import {
+  clearSessionCookie,
+  getSessionToken,
+  getSessionUser,
+  setSessionCookie,
+} from "@/lib/auth";
 import { insertCommentRecord } from "@/lib/data";
+import {
+  createCommentInService,
+  mapBackendCommentToUiComment,
+  restoreCommentInService,
+  softDeleteCommentInService,
+  toggleLikeInService,
+  updateCommentInService,
+  type BackendLikeResult,
+} from "@/lib/engagement-api";
 import { getServerEnv } from "@/lib/env";
 import {
   createPostInService,
@@ -296,9 +310,12 @@ export async function restoreImageAction(imageId: string): Promise<ActionResult<
   }
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function createCommentAction(input: {
   postId: string;
   body: string;
+  parentId?: string | null;
 }): Promise<ActionResult<Comment>> {
   const parsed = createCommentSchema.safeParse(input);
   if (!parsed.success) {
@@ -307,6 +324,29 @@ export async function createCommentAction(input: {
 
   const user = await getSessionUser();
   const displayName = user?.name ?? "Guest Reader";
+
+  if (UUID_PATTERN.test(parsed.data.postId)) {
+    try {
+      const token = await getSessionToken();
+      const created = await createCommentInService(
+        parsed.data.postId,
+        {
+          body: parsed.data.body,
+          userId: user?.sub ?? user?.email ?? "anonymous",
+          authorName: displayName,
+          parentId: input.parentId ?? null,
+        },
+        token
+      );
+      updateTag(`comments-${parsed.data.postId}`);
+      updateTag(`post-${parsed.data.postId}`);
+      updateTag("posts");
+      return { ok: true, data: mapBackendCommentToUiComment(created) };
+    } catch (err) {
+      return { ok: false, error: toErrorMessage(err, "Unable to post comment") };
+    }
+  }
+
   const handle = user
     ? user.email
         .split("@")[0]
@@ -331,6 +371,73 @@ export async function createCommentAction(input: {
   updateTag(`post-${parsed.data.postId}`);
   updateTag("posts");
   return { ok: true, data: comment };
+}
+
+export async function updateCommentAction(
+  commentId: string,
+  body: string
+): Promise<ActionResult<Comment>> {
+  if (!body.trim()) {
+    return { ok: false, error: "Comment cannot be empty" };
+  }
+  try {
+    const token = await getSessionToken();
+    const updated = await updateCommentInService(commentId, body.trim(), token);
+    updateTag(`comments-${updated.postId}`);
+    return { ok: true, data: mapBackendCommentToUiComment(updated) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err, "Unable to update comment") };
+  }
+}
+
+export async function deleteCommentAction(commentId: string): Promise<ActionResult<Comment>> {
+  const user = await getSessionUser();
+  try {
+    const token = await getSessionToken();
+    const deleted = await softDeleteCommentInService(
+      commentId,
+      user?.sub ?? user?.email,
+      token
+    );
+    updateTag(`comments-${deleted.postId}`);
+    updateTag(`post-${deleted.postId}`);
+    updateTag("posts");
+    return { ok: true, data: mapBackendCommentToUiComment(deleted) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err, "Unable to delete comment") };
+  }
+}
+
+export async function restoreCommentAction(commentId: string): Promise<ActionResult<Comment>> {
+  try {
+    const token = await getSessionToken();
+    const restored = await restoreCommentInService(commentId, token);
+    updateTag(`comments-${restored.postId}`);
+    updateTag(`post-${restored.postId}`);
+    updateTag("posts");
+    return { ok: true, data: mapBackendCommentToUiComment(restored) };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err, "Unable to restore comment") };
+  }
+}
+
+export async function toggleLikeAction(
+  postId: string
+): Promise<ActionResult<BackendLikeResult>> {
+  const user = await getSessionUser();
+  try {
+    const token = await getSessionToken();
+    const result = await toggleLikeInService(
+      postId,
+      user?.sub ?? user?.email ?? "anonymous",
+      token
+    );
+    updateTag(`post-${postId}`);
+    updateTag("posts");
+    return { ok: true, data: result };
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err, "Unable to update like") };
+  }
 }
 
 export async function updateSettingsAction(input: {
