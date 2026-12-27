@@ -1,19 +1,21 @@
 import type { FastifyInstance } from 'fastify';
-import type { AuthMiddleware } from '@app/core/middleware';
 import type { PostImageService } from './service.js';
-import type { ListImagesQuery, UploadPostImageInput } from './types.js';
+import type {
+  DeleteImageQuery,
+  ListImagesQuery,
+  ListPostImagesQuery,
+  UploadPostImageInput,
+} from './types.js';
 
 export function registerPostImageRoutes(
   app: FastifyInstance,
-  postImageService: PostImageService,
-  auth: AuthMiddleware
+  postImageService: PostImageService
 ): void {
-  const guard = [auth.authenticate];
+  // All routes are intentionally open (no JWT) for now.
 
   app.post<{ Params: { postId: string }; Body: UploadPostImageInput }>(
     '/v1/posts/:postId/images',
     {
-      preHandler: guard,
       schema: {
         params: {
           type: 'object',
@@ -27,6 +29,7 @@ export function registerPostImageRoutes(
           required: ['originalName', 'mimeType', 'dataBase64'],
           additionalProperties: false,
           properties: {
+            userId: { type: 'string', minLength: 1, maxLength: 128 },
             originalName: { type: 'string', minLength: 1, maxLength: 255 },
             mimeType: { type: 'string', minLength: 3, maxLength: 100 },
             dataBase64: { type: 'string', minLength: 1 },
@@ -37,19 +40,14 @@ export function registerPostImageRoutes(
       },
     },
     async (request, reply) => {
-      const image = await postImageService.upload(
-        request.user!.sub,
-        request.params.postId,
-        request.body
-      );
+      const image = await postImageService.upload(request.params.postId, request.body);
       return reply.status(201).send({ success: true, data: image });
     }
   );
 
-  app.get<{ Params: { postId: string } }>(
+  app.get<{ Params: { postId: string }; Querystring: ListPostImagesQuery }>(
     '/v1/posts/:postId/images',
     {
-      preHandler: guard,
       schema: {
         params: {
           type: 'object',
@@ -58,10 +56,16 @@ export function registerPostImageRoutes(
             postId: { type: 'string', minLength: 1, maxLength: 128 },
           },
         },
+        querystring: {
+          type: 'object',
+          properties: {
+            includeDeleted: { type: 'boolean' },
+          },
+        },
       },
     },
     async (request) => {
-      const items = await postImageService.listByPost(request.params.postId);
+      const items = await postImageService.listByPost(request.params.postId, request.query);
       return { success: true, data: items };
     }
   );
@@ -69,11 +73,12 @@ export function registerPostImageRoutes(
   app.get<{ Querystring: ListImagesQuery }>(
     '/v1/images',
     {
-      preHandler: guard,
       schema: {
         querystring: {
           type: 'object',
           properties: {
+            userId: { type: 'string', minLength: 1, maxLength: 128 },
+            includeDeleted: { type: 'boolean' },
             page: { type: 'integer', minimum: 1 },
             limit: { type: 'integer', minimum: 1, maximum: 100 },
           },
@@ -81,15 +86,14 @@ export function registerPostImageRoutes(
       },
     },
     async (request) => {
-      const result = await postImageService.listByUser(request.user!.sub, request.query);
+      const result = await postImageService.list(request.query);
       return { success: true, data: result };
     }
   );
 
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: ListPostImagesQuery }>(
     '/v1/images/:id',
     {
-      preHandler: guard,
       schema: {
         params: {
           type: 'object',
@@ -98,18 +102,54 @@ export function registerPostImageRoutes(
             id: { type: 'string', format: 'uuid' },
           },
         },
+        querystring: {
+          type: 'object',
+          properties: {
+            includeDeleted: { type: 'boolean' },
+          },
+        },
       },
     },
     async (request) => {
-      const image = await postImageService.getById(request.params.id);
+      const image = await postImageService.getById(
+        request.params.id,
+        request.query.includeDeleted
+      );
       return { success: true, data: image };
     }
   );
 
-  app.delete<{ Params: { id: string } }>(
+  app.delete<{ Params: { id: string }; Querystring: DeleteImageQuery }>(
     '/v1/images/:id',
     {
-      preHandler: guard,
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+          },
+        },
+        querystring: {
+          type: 'object',
+          properties: {
+            deletedBy: { type: 'string', minLength: 1, maxLength: 128 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const removed = await postImageService.softDelete(
+        request.params.id,
+        request.query.deletedBy
+      );
+      return { success: true, data: removed };
+    }
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/images/:id/restore',
+    {
       schema: {
         params: {
           type: 'object',
@@ -121,8 +161,8 @@ export function registerPostImageRoutes(
       },
     },
     async (request) => {
-      const removed = await postImageService.remove(request.user!.sub, request.params.id);
-      return { success: true, data: removed };
+      const restored = await postImageService.restore(request.params.id);
+      return { success: true, data: restored };
     }
   );
 }

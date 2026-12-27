@@ -1,7 +1,7 @@
 import { createServiceApp } from '@app/core/http';
-import type { AuthMiddleware } from '@app/core/middleware';
 import type { FastifyInstance, FastifyServerOptions } from 'fastify';
 import { type PostImageService, registerPostImageRoutes } from './modules/post-images/index.js';
+import { type PostService, registerPostRoutes } from './modules/posts/index.js';
 
 export interface BuildAppOptions {
   serviceName?: string;
@@ -9,7 +9,7 @@ export interface BuildAppOptions {
   fastifyOptions?: FastifyServerOptions;
   readinessCheck?: () => Promise<boolean>;
   postImageService?: PostImageService;
-  auth?: AuthMiddleware;
+  postService?: PostService;
 }
 
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
@@ -19,7 +19,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     fastifyOptions,
     readinessCheck,
     postImageService,
-    auth,
+    postService,
   } = options;
 
   const app = createServiceApp({
@@ -29,8 +29,12 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     readinessCheck,
   });
 
-  if (postImageService && auth) {
-    registerPostImageRoutes(app, postImageService, auth);
+  if (postService) {
+    registerPostRoutes(app, postService);
+  }
+
+  if (postImageService) {
+    registerPostImageRoutes(app, postImageService);
   }
 
   return app;

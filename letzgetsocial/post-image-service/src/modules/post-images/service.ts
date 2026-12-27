@@ -1,8 +1,9 @@
 import type { PostgresClient } from '@app/core/db';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@app/core/errors';
-import type { StorageProvider } from '@app/core/upload';
+import { BadRequestError, NotFoundError } from '@app/core/errors';
+import type { NeonStorageProvider } from '@app/core/storage';
 import {
   type ListImagesQuery,
+  type ListPostImagesQuery,
   type PaginatedPostImages,
   type PostImage,
   type PostImageRow,
@@ -12,11 +13,11 @@ import {
 
 export interface PostImageServiceOptions {
   db: PostgresClient;
-  storage: StorageProvider;
+  storage: NeonStorageProvider;
 }
 
 const SELECT_COLUMNS =
-  'id, post_id, user_id, storage_key, original_name, mime_type, size_bytes, url, caption, sort_order, created_at';
+  'id, post_id, user_id, storage_key, original_name, mime_type, size_bytes, url, caption, sort_order, is_deleted, deleted_at, deleted_by, created_at';
 
 function decodeBase64Payload(raw: string): Buffer {
   const trimmed = raw.trim();
@@ -33,15 +34,19 @@ function decodeBase64Payload(raw: string): Buffer {
 
 export class PostImageService {
   private readonly db: PostgresClient;
-  private readonly storage: StorageProvider;
+  private readonly storage: NeonStorageProvider;
 
   constructor(options: PostImageServiceOptions) {
     this.db = options.db;
     this.storage = options.storage;
   }
 
+  public async signRow(row: PostImageRow): Promise<PostImage> {
+    const freshUrl = await this.storage.url(row.storage_key).catch(() => row.url);
+    return mapPostImageRow(row, freshUrl);
+  }
+
   public async upload(
-    userId: string,
     postId: string,
     input: UploadPostImageInput
   ): Promise<PostImage> {
@@ -50,6 +55,19 @@ export class PostImageService {
       throw new BadRequestError('postId is required');
     }
 
+    // Ensure the target post exists and is not soft-deleted
+    const postCheck = await this.db.query<{ id: string; user_id: string }>(
+      `SELECT id, user_id
+       FROM posts
+       WHERE id::text = $1 AND is_deleted = FALSE
+       LIMIT 1`,
+      [cleanPostId]
+    );
+    if (postCheck.rows.length === 0) {
+      throw new NotFoundError('Post not found or has been deleted');
+    }
+
+    const userId = input.userId?.trim() || postCheck.rows[0]!.user_id || 'anonymous';
     const buffer = decodeBase64Payload(input.dataBase64);
     const uploaded = await this.storage.save({
       buffer,
@@ -64,9 +82,9 @@ export class PostImageService {
     try {
       const result = await this.db.query<PostImageRow>(
         `INSERT INTO post_images (
-           post_id, user_id, storage_key, original_name, mime_type, size_bytes, url, caption, sort_order
+           post_id, user_id, storage_key, original_name, mime_type, size_bytes, url, caption, sort_order, is_deleted
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE)
          RETURNING ${SELECT_COLUMNS}`,
         [
           cleanPostId,
@@ -81,56 +99,102 @@ export class PostImageService {
         ]
       );
 
-      return mapPostImageRow(result.rows[0]!);
+      return mapPostImageRow(result.rows[0]!, uploaded.url);
     } catch (err) {
-      // Avoid leaving orphan files if the DB insert fails
+      // Avoid leaving orphan objects if the DB insert fails
       await this.storage.delete(uploaded.key).catch(() => undefined);
       throw err;
     }
   }
 
-  public async listByPost(postId: string): Promise<PostImage[]> {
+  public async listByPost(
+    postId: string,
+    query: ListPostImagesQuery = {}
+  ): Promise<PostImage[]> {
+    const conditions = ['post_id = $1'];
+    if (!query.includeDeleted) {
+      conditions.push('is_deleted = FALSE');
+    }
+
     const result = await this.db.query<PostImageRow>(
       `SELECT ${SELECT_COLUMNS}
        FROM post_images
-       WHERE post_id = $1
+       WHERE ${conditions.join(' AND ')}
        ORDER BY sort_order ASC, created_at ASC`,
       [postId.trim()]
     );
 
-    return result.rows.map(mapPostImageRow);
+    return Promise.all(result.rows.map((row) => this.signRow(row)));
   }
 
-  public async listByUser(
-    userId: string,
-    query: ListImagesQuery = {}
-  ): Promise<PaginatedPostImages> {
+  public async listByPostsMap(
+    postIds: string[],
+    includeDeleted = false
+  ): Promise<Map<string, PostImage[]>> {
+    const map = new Map<string, PostImage[]>();
+    if (postIds.length === 0) return map;
+
+    const deletedClause = includeDeleted ? '' : 'AND is_deleted = FALSE';
+    const result = await this.db.query<PostImageRow>(
+      `SELECT ${SELECT_COLUMNS}
+       FROM post_images
+       WHERE post_id = ANY($1::text[]) ${deletedClause}
+       ORDER BY sort_order ASC, created_at ASC`,
+      [postIds]
+    );
+
+    const signed = await Promise.all(result.rows.map((row) => this.signRow(row)));
+    for (const img of signed) {
+      const bucket = map.get(img.postId) ?? [];
+      bucket.push(img);
+      map.set(img.postId, bucket);
+    }
+
+    return map;
+  }
+
+  public async list(query: ListImagesQuery = {}): Promise<PaginatedPostImages> {
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     const offset = (page - 1) * limit;
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (query.userId?.trim()) {
+      params.push(query.userId.trim());
+      conditions.push(`user_id = $${params.length}`);
+    }
+
+    if (!query.includeDeleted) {
+      conditions.push('is_deleted = FALSE');
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [itemsResult, countResult] = await Promise.all([
       this.db.query<PostImageRow>(
         `SELECT ${SELECT_COLUMNS}
          FROM post_images
-         WHERE user_id = $1
+         ${whereClause}
          ORDER BY created_at DESC
-         LIMIT $2
-         OFFSET $3`,
-        [userId, limit, offset]
+         LIMIT $${params.length + 1}
+         OFFSET $${params.length + 2}`,
+        [...params, limit, offset]
       ),
       this.db.query<{ total: string }>(
         `SELECT COUNT(*)::text AS total
          FROM post_images
-         WHERE user_id = $1`,
-        [userId]
+         ${whereClause}`,
+        params
       ),
     ]);
 
     const total = Number(countResult.rows[0]?.total ?? 0);
+    const items = await Promise.all(itemsResult.rows.map((row) => this.signRow(row)));
 
     return {
-      items: itemsResult.rows.map(mapPostImageRow),
+      items,
       total,
       page,
       limit,
@@ -138,11 +202,12 @@ export class PostImageService {
     };
   }
 
-  public async getById(id: string): Promise<PostImage> {
+  public async getById(id: string, includeDeleted = false): Promise<PostImage> {
+    const deletedClause = includeDeleted ? '' : 'AND is_deleted = FALSE';
     const result = await this.db.query<PostImageRow>(
       `SELECT ${SELECT_COLUMNS}
        FROM post_images
-       WHERE id = $1
+       WHERE id = $1 ${deletedClause}
        LIMIT 1`,
       [id]
     );
@@ -152,30 +217,44 @@ export class PostImageService {
       throw new NotFoundError('Image not found');
     }
 
-    return mapPostImageRow(row);
+    return this.signRow(row);
   }
 
-  public async remove(userId: string, id: string): Promise<PostImage> {
-    const existingResult = await this.db.query<PostImageRow>(
-      `SELECT ${SELECT_COLUMNS}
-       FROM post_images
-       WHERE id = $1
-       LIMIT 1`,
+  public async softDelete(id: string, deletedBy?: string): Promise<PostImage> {
+    const result = await this.db.query<PostImageRow>(
+      `UPDATE post_images
+       SET is_deleted = TRUE,
+           deleted_at = NOW(),
+           deleted_by = $2
+       WHERE id = $1 AND is_deleted = FALSE
+       RETURNING ${SELECT_COLUMNS}`,
+      [id, deletedBy?.trim() || null]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundError('Image not found or already deleted');
+    }
+
+    return this.signRow(row);
+  }
+
+  public async restore(id: string): Promise<PostImage> {
+    const result = await this.db.query<PostImageRow>(
+      `UPDATE post_images
+       SET is_deleted = FALSE,
+           deleted_at = NULL,
+           deleted_by = NULL
+       WHERE id = $1 AND is_deleted = TRUE
+       RETURNING ${SELECT_COLUMNS}`,
       [id]
     );
 
-    const existing = existingResult.rows[0];
-    if (!existing) {
-      throw new NotFoundError('Image not found');
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundError('Deleted image not found');
     }
 
-    if (existing.user_id !== userId) {
-      throw new ForbiddenError('You can only delete images that you uploaded');
-    }
-
-    await this.db.query('DELETE FROM post_images WHERE id = $1', [id]);
-    await this.storage.delete(existing.storage_key).catch(() => undefined);
-
-    return mapPostImageRow(existing);
+    return this.signRow(row);
   }
 }
