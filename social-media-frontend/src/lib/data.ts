@@ -1,0 +1,131 @@
+import { cacheLife, cacheTag } from "next/cache";
+import {
+  SEED_COMMENTS,
+  SEED_CREATORS,
+  SEED_NOTIFICATIONS,
+  SEED_POSTS,
+  SEED_TOPICS,
+} from "./mock-data";
+import type { Comment, Creator, NotificationItem, Post, Topic } from "./types";
+
+// In-memory runtime store for newly created posts/comments during local demo sessions.
+// Replace these functions with real API calls when the backend feed/post services are connected.
+const runtimePosts: Post[] = [...SEED_POSTS];
+const runtimeComments: Comment[] = [...SEED_COMMENTS];
+
+export function insertPostRecord(post: Post): Post {
+  runtimePosts.unshift(post);
+  return post;
+}
+
+export function insertCommentRecord(comment: Comment): Comment {
+  runtimeComments.push(comment);
+  const target = runtimePosts.find((p) => p.id === comment.postId);
+  if (target) {
+    target.commentsCount += 1;
+  }
+  return comment;
+}
+
+export interface PostsPage {
+  items: Post[];
+  nextCursor: number | null;
+  total: number;
+}
+
+export async function getPublicPostsPage(options?: {
+  topic?: string;
+  query?: string;
+  cursor?: number;
+  limit?: number;
+}): Promise<PostsPage> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("posts");
+
+  const topic = options?.topic?.trim().toLowerCase();
+  const query = options?.query?.trim().toLowerCase();
+  const cursor = Math.max(0, options?.cursor ?? 0);
+  const limit = Math.min(20, Math.max(1, options?.limit ?? 6));
+
+  let filtered = runtimePosts;
+  if (topic && topic !== "all") {
+    filtered = filtered.filter((p) => p.topic.toLowerCase() === topic);
+  }
+  if (query) {
+    filtered = filtered.filter(
+      (p) =>
+        p.content.toLowerCase().includes(query) ||
+        p.authorName.toLowerCase().includes(query) ||
+        p.authorHandle.toLowerCase().includes(query) ||
+        p.topic.toLowerCase().includes(query)
+    );
+  }
+
+  const items = filtered.slice(cursor, cursor + limit);
+  const nextCursor = cursor + limit < filtered.length ? cursor + limit : null;
+
+  return {
+    items,
+    nextCursor,
+    total: filtered.length,
+  };
+}
+
+export async function getFeaturedPosts(limit = 3): Promise<Post[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("posts");
+  return runtimePosts.slice(0, limit);
+}
+
+export async function getPostById(id: string): Promise<Post | null> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("posts", `post-${id}`);
+  return runtimePosts.find((p) => p.id === id) ?? null;
+}
+
+export async function getCommentsByPostId(postId: string): Promise<Comment[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(`comments-${postId}`);
+  return runtimeComments.filter((c) => c.postId === postId);
+}
+
+export async function getTrendingTopics(): Promise<Topic[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("topics");
+  return SEED_TOPICS;
+}
+
+export async function getCreators(): Promise<Creator[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("creators");
+  return SEED_CREATORS;
+}
+
+export async function getCreatorByHandle(handle: string): Promise<Creator | null> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("creators", `creator-${handle}`);
+  const normalized = handle.trim().toLowerCase();
+  return SEED_CREATORS.find((c) => c.handle.toLowerCase() === normalized) ?? null;
+}
+
+export async function getPostsByHandle(handle: string): Promise<Post[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("posts", `creator-posts-${handle}`);
+  const normalized = handle.trim().toLowerCase();
+  return runtimePosts.filter((p) => p.authorHandle.toLowerCase() === normalized);
+}
+
+export async function getNotifications(): Promise<NotificationItem[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("notifications");
+  return SEED_NOTIFICATIONS;
+}
