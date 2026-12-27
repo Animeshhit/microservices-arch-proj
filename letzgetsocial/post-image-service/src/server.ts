@@ -5,6 +5,7 @@ import {
 } from '@app/core/config-manager';
 import { createPostgresPoolFromGlobalConfig } from '@app/core/db';
 import { startServiceServer } from '@app/core/http';
+import { configureElkLoggerFromGlobalConfig } from '@app/core/logger';
 import { createNeonStorageFromGlobalConfig } from '@app/core/storage';
 import { buildApp } from './app.js';
 import {
@@ -19,6 +20,7 @@ const serviceName = getEnv('SERVICE_NAME', 'post-image-service') ?? 'post-image-
 //    then fetches "global-config" from admin-service using that JWT.
 const globalConfig = createGlobalConfigManager();
 await globalConfig.load();
+configureElkLoggerFromGlobalConfig(globalConfig);
 
 // 2. Reuses the same JWT to load this service's own config group from admin-service.
 const serviceConfig = createConfigManager({

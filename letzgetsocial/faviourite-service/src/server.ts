@@ -5,6 +5,7 @@ import {
 } from '@app/core/config-manager';
 import { createPostgresPoolFromGlobalConfig } from '@app/core/db';
 import { startServiceServer } from '@app/core/http';
+import { configureElkLoggerFromGlobalConfig } from '@app/core/logger';
 import { createAuthMiddlewareFromGlobalConfig } from '@app/core/middleware';
 import { buildApp } from './app.js';
 import { PostLinkClient } from './lib/post-client.js';
@@ -21,6 +22,7 @@ const serviceName = getEnv('SERVICE_NAME', 'faviourite-service') ?? 'faviourite-
 //    then fetches "global-config" from admin-service using that JWT.
 const globalConfig = createGlobalConfigManager();
 await globalConfig.load();
+configureElkLoggerFromGlobalConfig(globalConfig);
 
 // 2. Reuses the same JWT to load this service's own config group from admin-service.
 const serviceConfig = createConfigManager({

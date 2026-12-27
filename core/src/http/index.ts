@@ -4,7 +4,7 @@ import Fastify, {
   type RouteHandlerMethod,
 } from 'fastify';
 import { registerErrorHandler } from '../errors/index.js';
-import { createLoggerOptions } from '../logger/index.js';
+import { createLoggerOptions, flushElkLogs } from '../logger/index.js';
 import type { ServiceHealth } from '../types/index.js';
 
 export interface CreateServiceAppOptions {
@@ -84,9 +84,11 @@ export async function startServiceServer(options: StartServiceServerOptions): Pr
       if (onShutdown) {
         await onShutdown();
       }
+      await flushElkLogs();
       process.exit(0);
     } catch (err) {
       app.log.error(err, `Error during ${serviceName} shutdown`);
+      await flushElkLogs();
       process.exit(1);
     }
   };

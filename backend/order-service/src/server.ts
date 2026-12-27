@@ -7,6 +7,7 @@ import { createPrismaPgAdapter, resolveDatabaseUrl } from '@app/core/prisma';
 import { createAuthMiddlewareFromGlobalConfig } from '@app/core/middleware';
 import { createNeonStorageFromGlobalConfig } from '@app/core/storage';
 import { startServiceServer } from '@app/core/http';
+import { configureElkLoggerFromGlobalConfig } from '@app/core/logger';
 import { buildApp } from './app.js';
 import { PrismaClient } from './generated/node/client.js';
 import { ensureProductSchema, ProductService } from './modules/products/index.js';
@@ -17,6 +18,7 @@ const serviceName = getEnv('SERVICE_NAME', 'order-service') ?? 'order-service';
 // then fetches "global config" from admin-service using that JWT.
 const globalConfig = createGlobalConfigManager();
 await globalConfig.load();
+configureElkLoggerFromGlobalConfig(globalConfig);
 
 // Reuse the same JWT (while keeping SERVICE_EMAIL/SERVICE_PASSWORD for 401 re-login on refresh).
 const serviceConfig = createConfigManager({
